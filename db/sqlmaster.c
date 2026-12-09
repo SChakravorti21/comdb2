@@ -165,6 +165,8 @@ void create_sqlite_master()
 
     sqlmaster = new_arr;
     sqlmaster_nentries = local_nentries;
+
+    resolve_ix_blob_for_db();
 }
 
 inline static void fill_mem_str(Mem *m, char *str)

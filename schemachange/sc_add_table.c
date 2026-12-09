@@ -159,7 +159,6 @@ int add_table_to_environment(char *table, const char *csc2,
             sc_errf(s, "Failed to check syntax\n");
         goto err;
     }
-    newdb->ix_blob = newdb->schema->ix_blob;
 
     /*
     ** if ((rc = write_csc2_file(newdb, csc2))) {

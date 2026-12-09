@@ -3963,6 +3963,81 @@ error_out:
   sqlite3_mutex_leave(db->mutex);
   return rc;
 }
+
+static int markIndexExprColumn(Walker *pWalker, Expr *pExpr){
+  if( pExpr->op==TK_COLUMN && pExpr->iColumn>=0 ){
+    pWalker->u.aiCol[pExpr->iColumn] = 1;
+  }
+  return WRC_Continue;
+}
+
+/*
+** Sets (*paRead)[i] to 1 for each column i of zTableName that an index
+** expression or a partial-index WHERE clause reads, as resolved by the
+** parser, and 0 for every other column.  The caller frees *paRead with
+** sqlite3_free().
+*/
+int sqlite3_table_index_expr_columns(sqlite3 *db,            /* Connection handle */
+                                     const char *zDbName,    /* Database name or NULL */
+                                     const char *zTableName, /* Table name */
+                                     int **paRead,           /* OUTPUT: per-column flags */
+                                     int *pnCol)             /* OUTPUT: number of columns */
+{
+  Table *pTab = 0;
+  int *aRead = 0;
+  int rc;
+  char *zErrMsg = 0;
+  Walker w;
+
+  *paRead = 0;
+  *pnCol = 0;
+  sqlite3_mutex_enter(db->mutex);
+  sqlite3BtreeEnterAll(db);
+  rc = sqlite3Init(db, &zErrMsg);
+  if( rc!=SQLITE_OK ) goto error_out;
+
+  pTab = sqlite3FindTable(db, zTableName, zDbName);
+  if( !pTab || pTab->pSelect ){
+    pTab = 0;
+    goto error_out;
+  }
+
+  aRead = sqlite3_malloc64(sizeof(int) * (pTab->nCol ? pTab->nCol : 1));
+  if( !aRead ){
+    rc = SQLITE_NOMEM_BKPT;
+    goto error_out;
+  }
+  memset(aRead, 0, sizeof(int) * pTab->nCol);
+
+  memset(&w, 0, sizeof(w));
+  w.xExprCallback = markIndexExprColumn;
+  w.u.aiCol = aRead;
+  for(Index *pIdx=pTab->pIndex; pIdx; pIdx=pIdx->pNext){
+    if( pIdx->aColExpr ){
+      for(int j=0; j<pIdx->nKeyCol; j++){
+        if( pIdx->aiColumn[j]==XN_EXPR ){
+          sqlite3WalkExpr(&w, pIdx->aColExpr->a[j].pExpr);
+        }
+      }
+    }
+    sqlite3WalkExpr(&w, pIdx->pPartIdxWhere);
+  }
+  *paRead = aRead;
+  *pnCol = pTab->nCol;
+
+error_out:
+  sqlite3BtreeLeaveAll(db);
+  if( SQLITE_OK==rc && !pTab ){
+    sqlite3DbFree(db, zErrMsg);
+    zErrMsg = sqlite3MPrintf(db, "no such table: %s", zTableName);
+    rc = SQLITE_ERROR;
+  }
+  sqlite3ErrorWithMsg(db, rc, (zErrMsg ? "%s" : 0), zErrMsg);
+  sqlite3DbFree(db, zErrMsg);
+  rc = sqlite3ApiExit(db, rc);
+  sqlite3_mutex_leave(db->mutex);
+  return rc;
+}
 #endif
 
 /*

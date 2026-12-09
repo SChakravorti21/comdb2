@@ -430,7 +430,6 @@ struct dbtable *do_alter_table_newdb(const char *tablename, const char *csc2, in
     } else {
         sc_printf(s, "Sqlite syntax check succeeded\n");
     }
-    newdb->ix_blob = newdb->schema->ix_blob;
     return newdb;
 }
 

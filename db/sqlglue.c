@@ -2434,6 +2434,92 @@ static int do_syntax_check(struct dbtable *tbl)
                : 0;
 }
 
+/* Columns are matched by position: the sqlite table built from a csc2 schema
+ * lists the ondisk fields in order. */
+static int index_exprs_read_blobs(sqlite3 *hndl, const struct dbtable *tbl)
+{
+    int *read = NULL;
+    int ncol = 0;
+    int uses = 0;
+
+    if (sqlite3_table_index_expr_columns(hndl, NULL, tbl->tablename, &read, &ncol) != SQLITE_OK) {
+        logmsg(LOGMSG_ERROR, "%s: cannot tell which columns the indexes of %s read, assuming blobs\n", __func__,
+               tbl->tablename);
+        return 1;
+    }
+    for (int i = 0; i < ncol && i < tbl->schema->nmembers; i++) {
+        if (read[i] && tbl->schema->member[i].blob_index >= 0)
+            uses = 1;
+    }
+    sqlite3_free(read);
+    return uses;
+}
+
+static int indexes_may_read_blobs(const struct dbtable *tbl)
+{
+    return tbl->numblobs > 0 && (tbl->ix_expr || tbl->ix_partial);
+}
+
+/* A sqlite handle whose sqlite_master holds only the given tables, so it can
+ * parse tables that are not live yet. */
+struct private_schema {
+    struct sqlclntstate clnt;
+    struct sqlthdstate thd;
+    sqlite3 *hndl;
+    int got_curtran;
+    void *oldm;
+};
+
+static int private_schema_open(struct private_schema *ps, struct dbtable **dbs, int ndbs, hash_t *views,
+                               const char *name)
+{
+    int nents = 0;
+    int rc;
+
+    memset(ps, 0, sizeof(*ps));
+    sql_mem_init_with_save(NULL, &ps->oldm);
+    start_internal_sql_clnt_named(&ps->clnt, 0, name);
+    ps->clnt.sql = "select 1 from sqlite_master limit 1";
+
+    struct sql_thread *sqlthd = start_sql_thread();
+    sql_get_query_id(sqlthd);
+    sqlthd->clnt = &ps->clnt;
+
+    master_entry_t *ents = create_master_entry_array(dbs, ndbs, views, &nents);
+    if (!ents) {
+        logmsg(LOGMSG_ERROR, "%s: failed to create master entries\n", __func__);
+        return -1;
+    }
+    get_copy_rootpages_custom(sqlthd, ents, nents);
+    destroy_sqlite_master(ents, nents);
+
+    rc = sqlite3_open_serial("db", &ps->hndl, &ps->thd);
+    if (rc) {
+        logmsg(LOGMSG_ERROR, "%s: sqlite3_open failed\n", __func__);
+        return rc;
+    }
+
+    rc = get_curtran(thedb->bdb_env, &ps->clnt);
+    if (rc) {
+        logmsg(LOGMSG_ERROR, "%s: td %p unable to get a CURSOR transaction, rc = %d!\n", __func__,
+               (void *)pthread_self(), rc);
+        return rc;
+    }
+    ps->got_curtran = 1;
+    return 0;
+}
+
+static void private_schema_close(struct private_schema *ps)
+{
+    if (ps->got_curtran && put_curtran(thedb->bdb_env, &ps->clnt))
+        logmsg(LOGMSG_ERROR, "%s: failed to close curtran\n", __func__);
+    if (ps->hndl)
+        sqlite3_close_serial(&ps->hndl);
+    end_internal_sql_clnt(&ps->clnt);
+    done_sql_thread();
+    sql_mem_shutdown_and_restore(NULL, &ps->oldm);
+}
+
 /* Force an update on sqlite_master to perform a syntax check for
  * partial index and CHECK constraint expressions.
  * Also, used to resolve scalar functions used by the dbtable
@@ -2442,89 +2528,76 @@ int sql_syntax_check(struct ireq *iq, struct dbtable *db)
 {
     int rc = 0;
     int resolve_rc = 0;
-    sqlite3 *hndl = NULL;
-    struct schema_mem sm = {0};
-    const char *temp = "select 1 from sqlite_master limit 1";
     char *err = NULL;
-    int got_curtran = 0;
-    master_entry_t *ents = NULL;
-    int nents = 0;
+    struct private_schema ps;
 
+    db->ix_blob = 0;
     if (!do_syntax_check(db)) {
         return rc;
     }
 
-    sql_mem_init(NULL);
-
     rc = create_sqlmaster_record(db, NULL);
     if (rc) {
-        logmsg(LOGMSG_ERROR, "%s: failed to create sqlmaster record\n",
-               __func__);
-        sql_mem_shutdown(NULL);
-        return -1;
-    }
-    ents = create_master_entry_array(&db, 1, thedb->view_hash, &nents);
-    if (!ents) {
-        logmsg(LOGMSG_ERROR, "%s: failed to create master entries\n", __func__);
-        sql_mem_shutdown(NULL);
+        logmsg(LOGMSG_ERROR, "%s: failed to create sqlmaster record\n", __func__);
         return -1;
     }
 
-    struct sqlclntstate clnt;
-    start_internal_sql_clnt_named(&clnt, 0, "internal_syntax_check");
-    clnt.sql = (char *)temp;
-
-    /* schema_mems is used to pass db->schema to is_comdb2_index_blob so we can
-     * mark db->schema->ix_blob if the index expression has blob fields */
-    sm.sc = db->schema;
-    clnt.verify_indexes = 1;
-    clnt.schema_mems = &sm;
-
-    struct sql_thread *sqlthd = start_sql_thread();
-    sql_get_query_id(sqlthd);
-    sqlthd->clnt = &clnt;
-
-    get_copy_rootpages_custom(sqlthd, ents, nents);
-
-    destroy_sqlite_master(ents, nents);
-
-    struct sqlthdstate thd = {0};
-    rc = sqlite3_open_serial("db", &hndl, &thd);
-    if (rc) {
-        logmsg(LOGMSG_ERROR, "%s: sqlite3_open failed\n", __func__);
-        goto done;
-    }
-
-    rc = get_curtran(thedb->bdb_env, &clnt);
-    if (rc) {
-        logmsg(LOGMSG_ERROR, "%s: td %p unable to get a CURSOR transaction, rc = %d!\n", __func__,
-               (void *)pthread_self(), rc);
-        goto done;
-    }
-    got_curtran = 1;
-
-    if ((rc = sqlite3_exec(hndl, clnt.sql, NULL, NULL, &err)) == 0) {
-        if ((resolve_rc = resolve_sfuncs_for_table(hndl, db) != 0)) {
+    rc = private_schema_open(&ps, &db, 1, thedb->view_hash, "internal_syntax_check");
+    if (rc == 0 && (rc = sqlite3_exec(ps.hndl, ps.clnt.sql, NULL, NULL, &err)) == 0) {
+        if ((resolve_rc = resolve_sfuncs_for_table(ps.hndl, db) != 0)) {
             logmsg(LOGMSG_ERROR, "%s: resolve_sfuncs_for_table failed with rc=%d\n", __func__, resolve_rc);
         }
+        db->ix_blob = indexes_may_read_blobs(db) && index_exprs_read_blobs(ps.hndl, db);
     }
 
-done:
     if (err) {
         logmsg(LOGMSG_ERROR, "Sqlite syntax check error: \"%s\"\n", err);
         if (iq)
             reqerrstr(iq, ERR_SC, "%s", err);
         sqlite3_free(err);
     }
-    if (got_curtran && put_curtran(thedb->bdb_env, &clnt))
-        logmsg(LOGMSG_ERROR, "%s: failed to close curtran\n", __func__);
-    if (hndl)
-        sqlite3_close_serial(&hndl);
-
-    end_internal_sql_clnt(&clnt);
-    done_sql_thread();
-    sql_mem_shutdown(NULL);
+    private_schema_close(&ps);
     return rc;
+}
+
+/* Sets ix_blob of every live table from its parsed indexes.  Called whenever
+ * sqlite_master is rebuilt, which every node does after loading or changing
+ * tables. */
+void resolve_ix_blob_for_db(void)
+{
+    struct dbtable **dbs = NULL;
+    int ndbs = 0;
+    char *err = NULL;
+    struct private_schema ps;
+
+    for (int i = 0; i < thedb->num_dbs; i++) {
+        struct dbtable *tbl = thedb->dbs[i];
+        if (!is_sqlite_stat(tbl->tablename) && indexes_may_read_blobs(tbl)) {
+            if (!dbs && !(dbs = malloc(sizeof(*dbs) * thedb->num_dbs))) {
+                logmsg(LOGMSG_FATAL, "%s: malloc failed\n", __func__);
+                abort();
+            }
+            dbs[ndbs++] = tbl;
+        } else {
+            tbl->ix_blob = 0;
+        }
+    }
+    if (ndbs == 0)
+        return;
+
+    int rc = private_schema_open(&ps, dbs, ndbs, NULL, "internal_resolve_ix_blob");
+    if (rc == 0)
+        rc = sqlite3_exec(ps.hndl, ps.clnt.sql, NULL, NULL, &err);
+    for (int i = 0; i < ndbs; i++) {
+        /* Reading blobs a key does not need is only slower; skipping one it
+         * needs builds the wrong key. */
+        dbs[i]->ix_blob = rc ? 1 : index_exprs_read_blobs(ps.hndl, dbs[i]);
+    }
+    if (rc)
+        logmsg(LOGMSG_ERROR, "%s: cannot parse the indexes, rc %d %s\n", __func__, rc, err ? err : "");
+    sqlite3_free(err);
+    private_schema_close(&ps);
+    free(dbs);
 }
 
 /*
@@ -12630,40 +12703,6 @@ int is_comdb2_index_expression(const char *dbname)
     struct dbtable *db = get_dbtable_by_name(dbname);
     if (db)
         return db->ix_expr;
-    return 0;
-}
-
-int is_comdb2_index_blob(const char *dbname, int icol)
-{
-    struct sql_thread *thd = pthread_getspecific(query_info_key);
-    struct sqlclntstate *clnt = thd->clnt;
-    struct schema_mem *sm = clnt ? clnt->schema_mems : NULL;
-
-    struct dbtable *db = get_dbtable_by_name(dbname);
-    struct schema *schema = NULL;
-
-    if (sm && sm->sc)
-        schema = sm->sc; /* use the given schema for new_indexes_syntax_check */
-    else if (db)
-        schema = db->schema;
-
-    if (schema) {
-        if (icol < 0 || icol >= schema->nmembers)
-            return -1;
-        switch (schema->member[icol].type) {
-        case CLIENT_BLOB:
-        case SERVER_BLOB:
-        case CLIENT_BLOB2:
-        case SERVER_BLOB2:
-        case CLIENT_VUTF8:
-        case SERVER_VUTF8:
-            /* mark ix_blob 1 in schema */
-            schema->ix_blob = 1;
-            return 1;
-        default:
-            return 0;
-        }
-    }
     return 0;
 }
 

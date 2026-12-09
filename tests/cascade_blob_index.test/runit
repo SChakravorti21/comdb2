@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+bash -n "$0" || exit 1
+source ${TESTSROOTDIR}/tools/runit_common.sh
+source ${TESTSROOTDIR}/tools/cluster_utils.sh
+
+# A cascaded delete forms the child's index keys on the master.  When an index reads a vutf8 column whose
+# value is stored outside the row, the master must load it first, also after a restart.
+
+dbnm=$1
+sql() { cdb2sql --tabs ${CDB2_OPTIONS} $dbnm default "$1"; }
+
+sql 'create table p {schema{int id} keys{"PK" = id}}' > /dev/null || failexit "create p"
+sql 'create table c {
+    schema{int id int pid vutf8 j[20]}
+    keys{
+        "CK" = id
+        dup "FK" = pid
+        dup "EX" = (cstring[10])"json_extract(j, '"'"'$.t'"'"')"
+        dup "PART" = id {where json_extract(j, '"'"'$.t'"'"') = '"'"'b'"'"'}
+    }
+    constraints{"FK" -> <"p":"PK"> on delete cascade}}' > /dev/null || failexit "create c"
+
+# Only this partial index reads j, through a single-quoted name, which sqlite takes as a column after a dot
+sql 'create table c2 {
+    schema{int id int pid vutf8 j[20]}
+    keys{"CK" = id dup "FK" = pid dup "PQ" = id {where json_extract(c2.'"'"'j'"'"', '"'"'$.t'"'"') = '"'"'b'"'"'}}
+    constraints{"FK" -> <"p":"PK"> on delete cascade}}' > /dev/null || failexit "create c2"
+
+# A malformed index expression must be rejected, not take the master down
+master=$(get_master)
+master=${master:-$(hostname)}
+sql 'create table bad {schema{int id vutf8 j[20]} keys{dup "B" = (cstring[10])"json_extract(`j, '"'"'$.t'"'"')"}}' 2> /dev/null &&
+    failexit "a malformed index expression was accepted"
+cdb2sql ${CDB2_OPTIONS} --host $master $dbnm "select 1" > /dev/null ||
+    failexit "the master is down after a malformed index expression"
+
+# Short values sit in the row; long ones (over 19 bytes) are stored outside it
+pad='"pad":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"'
+sql "insert into p select value from generate_series(1, 4)" > /dev/null || failexit "insert p"
+sql "insert into c2 values(3, 3, '{\"t\":\"b\",$pad}')" > /dev/null || failexit "insert c2"
+sql "insert into c values(1, 1, '{\"t\":\"a\"}'), (2, 2, '{\"t\":\"b\",$pad}'), (3, 3, '{\"t\":\"b\",$pad}'), (4, 4, '{\"t\":\"a\",$pad}')" > /dev/null || failexit "insert c"
+
+sql "delete from p where id = 1" || failexit "cascade of an inline value failed before the restart"
+sql "delete from p where id = 2" || failexit "cascade of a long value failed before the restart"
+
+# The master that ran the CREATE has the right flags in memory; a restarted one must rebuild them
+kill_restart_node $master 1
+for i in $(seq 1 60); do
+    sql "select 1" > /dev/null 2>&1 && [[ -n "$(get_master)" ]] && break
+    sleep 1
+done
+
+sql "delete from p where id = 3" || failexit "cascade of a long value failed after the restart"
+sql "delete from p where id = 4" || failexit "cascade of a long value failed after the restart"
+
+n=$(sql "select count(*) from c")
+[[ "$n" == "0" ]] || failexit "expected the cascades to empty c, got $n rows"
+n=$(sql "select count(*) from c2")
+[[ "$n" == "0" ]] || failexit "expected the cascade to empty c2, got $n rows"
+do_verify c
+do_verify c2
+echo "Success"

@@ -67,7 +67,6 @@ struct schema {
     struct schema **ix;
     struct schema *partial_datacopy;
     int ixnum;   /* for indices, number of index in struct dbtable */
-    int ix_blob; /* set to 1 if blobs are involved in indexes */
     int recsize; /* for tables, gives the length of the record structure */
     int numblobs;
     char *csctag; /* this is valid for indices, name of the index listed in csc file */

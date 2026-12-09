@@ -1,0 +1,174 @@
+#!/usr/bin/env bash
+bash -n "$0" || exit 1
+source ${TESTSROOTDIR}/tools/runit_common.sh
+source ${TESTSROOTDIR}/tools/cluster_utils.sh
+
+# A cascaded delete reads a child row's blobs only when one of its index expressions or partial-index
+# WHEREs reads a blob or vutf8 column.  "FIND OLD BLOBS" is what a traced request logs for each such read.
+
+dbnm=$1
+sql() { cdb2sql --tabs ${CDB2_OPTIONS} $dbnm default "$1"; }
+send() { cdb2sql --tabs ${CDB2_OPTIONS} --host $master $dbnm "exec procedure sys.cmd.send('$1')" > /dev/null; }
+
+master_log() {
+    if [[ -n "$CLUSTER" ]]; then echo $TESTDIR/logs/${dbnm}.${master}.db; else echo $TESTDIR/logs/${dbnm}.db; fi
+}
+
+blob_reads() { grep -c "FIND OLD BLOBS" "$(master_log)"; }
+
+# Delete parent $1 and set reads to how many blob reads its cascade logged
+cascade_blob_reads() {
+    local before=$(blob_reads)
+    send "debg 120"
+    sql "delete from p where id = $1" > /dev/null || failexit "delete of parent $1 failed"
+    send "debg 0"
+    reads=0
+    for i in $(seq 1 10); do
+        reads=$(( $(blob_reads) - before ))
+        [[ $reads -gt 0 ]] && break
+        sleep 0.5
+    done
+}
+
+sql 'create table p {schema{int id} keys{"PK" = id}}' > /dev/null || failexit "create p"
+
+# Reads j: the cascade must load it
+sql 'create table pos {
+    schema{int id int pid vutf8 j[20]}
+    keys{"CK" = id dup "FK" = pid dup "EX" = (cstring[10])"json_extract(j, '"'"'$.t'"'"')"}
+    constraints{"FK" -> <"p":"PK"> on delete cascade}}' > /dev/null || failexit "create pos"
+
+# The vutf8 column is named like the function the index calls on another column
+sql 'create table fn {
+    schema{int id int pid cstring name[10] vutf8 upper[20]}
+    keys{"CK" = id dup "FK" = pid dup "UP" = (cstring[10])"upper(name)"}
+    constraints{"FK" -> <"p":"PK"> on delete cascade}}' > /dev/null || failexit "create fn"
+
+# The vutf8 column is named like a string literal in a partial-index WHERE over another column
+sql 'create table lit {
+    schema{int id int pid cstring name[10] vutf8 b[20]}
+    keys{"CK" = id dup "FK" = pid dup "PB" = id {where name = '"'"'b'"'"'}}
+    constraints{"FK" -> <"p":"PK"> on delete cascade}}' > /dev/null || failexit "create lit"
+
+long='"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"'
+sql "insert into p select value from generate_series(1, 6)" > /dev/null || failexit "insert p"
+for i in 1 4; do
+    sql "insert into pos values($i, $i, '{\"t\":\"a\",\"pad\":$long}')" > /dev/null || failexit "insert pos"
+done
+for i in 2 5; do
+    sql "insert into fn values($i, $i, 'abc', '$long')" > /dev/null || failexit "insert fn"
+done
+for i in 3 6; do
+    sql "insert into lit values($i, $i, 'b', '$long')" > /dev/null || failexit "insert lit"
+done
+
+master=$(get_master)
+master=${master:-$(hostname)}
+
+check() {
+    local when=$1
+    local errs=""
+    cascade_blob_reads $2
+    [[ $reads -gt 0 ]] || errs+="$when: a cascade into pos, whose index reads j, did not read blobs. "
+    cascade_blob_reads $3
+    [[ $reads -eq 0 ]] || errs+="$when: a cascade into fn read blobs $reads times; its index only calls upper() on name. "
+    cascade_blob_reads $4
+    [[ $reads -eq 0 ]] || errs+="$when: a cascade into lit read blobs $reads times; its partial index only compares name to 'b'. "
+    [[ -z "$errs" ]] || failexit "$errs"
+}
+
+check "after create" 1 2 3
+
+# Without a flush a single node can lose the rows above when it is killed
+send "flush"
+kill_restart_node $master 1
+for i in $(seq 1 60); do
+    sql "select 1" > /dev/null 2>&1 && [[ -n "$(get_master)" ]] && break
+    sleep 1
+done
+master=$(get_master)
+master=${master:-$(hostname)}
+
+for t in pos fn lit; do
+    n=$(sql "select count(*) from $t")
+    [[ "$n" == "1" ]] || failexit "expected one row left in $t after the restart, got $n"
+done
+
+check "after restart" 4 5 6
+
+for t in pos fn lit; do
+    n=$(sql "select count(*) from $t")
+    [[ "$n" == "0" ]] || failexit "expected the cascades to empty $t, got $n rows"
+    do_verify $t
+done
+
+# Restart the master in the middle of an ALTER that adds an expression index over j.  The restarted node
+# resumes the schema change while cascades delete rows the conversion has already copied, and rows are
+# updated directly, so the new table version must read their blobs to find its keys.
+sc_running() { cdb2sql --tabs ${CDB2_OPTIONS} --host $master $dbnm "exec procedure sys.cmd.send('stat')" 2> /dev/null | grep -q "Schema change in progress"; }
+
+rows=40000
+sql 'create table rp {schema{int id} keys{"PK" = id}}' > /dev/null || failexit "create rp"
+rs_csc2='schema{int id int pid vutf8 j[20]} keys{"CK" = id dup "FK" = pid %s}
+         constraints{"FK" -> <"rp":"PK"> on delete cascade}'
+sql "create table rs {$(printf "$rs_csc2" '')}" > /dev/null || failexit "create rs"
+for lo in $(seq 1 10000 $rows); do
+    hi=$((lo + 9999))
+    sql "insert into rp select value from generate_series($lo, $hi)" > /dev/null || failexit "insert rp"
+    sql "insert into rs select value, value, '{\"t\":\"' || (value % 3) || '\",\"pad\":$long}' from generate_series($lo, $hi)" \
+        > /dev/null || failexit "insert rs"
+done
+
+send "scdelay 20"
+ex='dup "EX" = (cstring[10])"json_extract(j, '"'"'$.t'"'"')"'
+(sql "alter table rs {$(printf "$rs_csc2" "$ex")}" > /dev/null 2>&1) &
+alter_pid=$!
+sleep 6
+sc_running || failexit "the alter of rs is not running before the restart"
+send "flush"
+kill_restart_node $master 1
+wait $alter_pid
+for i in $(seq 1 60); do
+    sql "select 1" > /dev/null 2>&1 && [[ -n "$(get_master)" ]] && break
+    sleep 1
+done
+master=$(get_master)
+master=${master:-$(hostname)}
+resumed=0
+for i in $(seq 1 60); do
+    sc_running && { resumed=1; break; }
+    sleep 1
+done
+[[ $resumed == 1 ]] || failexit "the restarted master did not resume the alter of rs"
+n=$(sql "select count(*) from rs")
+[[ "$n" == "$rows" ]] || failexit "expected $rows rows in rs after the restart, got $n"
+
+before=$(blob_reads)
+errs=""
+send "debg 120"
+for i in $(seq 1 20); do
+    sql "delete from rp where id = $i" > /dev/null || errs+="delete of rp $i failed. "
+    sql "update rs set id = id + 100000 where id = $((i + 20))" > /dev/null || errs+="update of rs $((i + 20)) failed. "
+done
+sc_running || errs+="the alter finished before the writes ended, so they did not test the resumed schema change. "
+send "debg 0"
+sleep 1
+resumed_reads=$(( $(blob_reads) - before ))
+echo "blob reads during the resumed alter: $resumed_reads"
+
+send "scdelay 0"
+for i in $(seq 1 300); do
+    sc_running || break
+    sleep 1
+done
+sc_running && failexit "the resumed alter of rs did not finish"
+n=$(sql "select count(*) from comdb2_keys where tablename = 'rs' and keyname = 'EX'")
+[[ "$n" == "1" ]] || errs+="the resumed alter of rs did not add index EX. "
+[[ $resumed_reads -gt 0 ]] || errs+="the writes during the resumed alter read no blobs, though index EX reads j. "
+n=$(sql "select count(*) from rs")
+[[ "$n" == "$((rows - 20))" ]] || errs+="count(*) of rs is $n after the resumed alter, want $((rows - 20)). "
+n=$(sql "select count(*) from rs where id > 100000")
+[[ "$n" == "20" ]] || errs+="$n updated rows found in rs, want 20. "
+[[ -z "$errs" ]] || failexit "$errs"
+do_verify rs
+echo "Success"

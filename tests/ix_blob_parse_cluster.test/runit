@@ -1,0 +1,221 @@
+#!/usr/bin/env bash
+bash -n "$0" || exit 1
+source ${TESTSROOTDIR}/tools/runit_common.sh
+source ${TESTSROOTDIR}/tools/cluster_utils.sh
+
+# Tables created, altered and truncated while a node is a replicant must have the right ix_blob once that
+# node is master.  A cascaded delete reads a child row's blobs only when one of its index expressions or
+# partial-index WHEREs reads a blob or vutf8 column; "FIND OLD BLOBS" is what a traced request logs for
+# each such read.
+
+dbnm=$1
+if [[ -z "$CLUSTER" ]]; then
+    echo "This test needs a cluster"
+    echo "Success"
+    exit 0
+fi
+
+sql() { cdb2sql --tabs ${CDB2_OPTIONS} $dbnm default "$1"; }
+sqlh() { cdb2sql --tabs ${CDB2_OPTIONS} --host $1 $dbnm "$2"; }
+send() { sqlh $master "exec procedure sys.cmd.send('$1')" > /dev/null; }
+send_all() { for n in $CLUSTER; do sqlh $n "exec procedure sys.cmd.send('$1')" > /dev/null; done; }
+
+current_master() {
+    local m
+    for i in $(seq 1 120); do
+        m=$(get_master)
+        [[ -n "$m" ]] && sql "select 1" > /dev/null 2>&1 && { echo $m; return; }
+        sleep 1
+    done
+    failexit "no master after 120s"
+}
+
+verify() {
+    local out=$(sql "exec procedure sys.cmd.verify('$1', 'parallel')")
+    echo "$out" | grep -q "succeeded" || { echo "verify $1: $out"; failures+="verify $1 failed. "; }
+}
+
+blob_reads() { grep -c "FIND OLD BLOBS" $TESTDIR/logs/${dbnm}.${master}.db; }
+
+# Every node must apply a schema change promptly; a replicant stuck in the change would show up here
+wait_applied() {
+    local query=$1 want=$2 what=$3
+    for n in $CLUSTER; do
+        local got=""
+        for i in $(seq 1 60); do
+            got=$(sqlh $n "$query" 2> /dev/null)
+            [[ "$got" == "$want" ]] && break
+            sleep 1
+        done
+        [[ "$got" == "$want" ]] || failexit "$n did not apply $what within 60s (got '$got', want '$want')"
+    done
+}
+
+# Delete parent $1 and set reads to how many blob reads its cascade logged on the master
+cascade_blob_reads() {
+    local before=$(blob_reads)
+    send "debg 120"
+    if ! sql "delete from p where id = $1" > /dev/null; then
+        send "debg 0"
+        failures+="deleting parent $1 failed on master $master. "
+        reads=-1
+        return
+    fi
+    send "debg 0"
+    reads=0
+    for i in $(seq 1 10); do
+        reads=$(( $(blob_reads) - before ))
+        [[ $reads -gt 0 ]] && break
+        sleep 0.5
+    done
+}
+
+long='"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"'
+child_csc2() {
+    echo "schema{int id int pid cstring name[10] vutf8 $1[20]} keys{\"CK\" = id dup \"FK\" = pid $2}
+          constraints{\"FK\" -> <\"p\":\"PK\"> on delete cascade}"
+}
+ex_j='dup "EX" = (cstring[10])"json_extract(j, '"'"'$.t'"'"')"'
+
+failures=""
+master=$(current_master)
+first_master=$master
+echo "first master: $master"
+
+sql 'create table p {schema{int id} keys{"PK" = id}}' > /dev/null || failexit "create p"
+sql "create table pos {$(child_csc2 j "$ex_j")}" > /dev/null || failexit "create pos"
+sql "create table fn {$(child_csc2 upper 'dup "UP" = (cstring[10])"upper(name)"')}" > /dev/null ||
+    failexit "create fn"
+sql "create table lit {$(child_csc2 b 'dup "PB" = id {where name = '"'"'b'"'"'}')}" > /dev/null ||
+    failexit "create lit"
+# Gains a blob index through ALTER, so replicants build it from the alter path
+sql "create table alt {$(child_csc2 j '')}" > /dev/null || failexit "create alt"
+# Loses its blob index through ALTER
+sql "create table drp {$(child_csc2 j "$ex_j")}" > /dev/null || failexit "create drp"
+# Truncated, so replicants rebuild it from the fastinit path
+sql "create table trn {$(child_csc2 j "$ex_j")}" > /dev/null || failexit "create trn"
+
+sql "insert into p select value from generate_series(1, 20)" > /dev/null || failexit "insert p"
+ins() { sql "insert into $1 values($2, $2, '$3', '{\"t\":\"a\",\"pad\":$long}')" > /dev/null || failexit "insert $1 $2"; }
+ins pos 1 abc; ins pos 11 abc
+ins fn 2 abc;  ins fn 12 abc
+ins lit 3 b;   ins lit 13 b
+ins alt 4 abc; ins alt 14 abc
+ins drp 5 abc; ins drp 15 abc
+ins trn 6 abc
+
+sql "alter table alt {$(child_csc2 j "$ex_j")}" > /dev/null || failexit "alter alt"
+sql "alter table drp {$(child_csc2 j '')}" > /dev/null || failexit "alter drp"
+sql "truncate table trn" > /dev/null || failexit "truncate trn"
+ins trn 6 abc; ins trn 16 abc
+
+wait_applied "select count(*) from comdb2_keys where tablename = 'alt' and keyname = 'EX'" 1 "the alter of alt"
+wait_applied "select count(*) from comdb2_keys where tablename = 'drp' and keyname = 'EX'" 0 "the alter of drp"
+wait_applied "select count(*) from trn" 2 "the truncate of trn"
+
+check() {
+    local when=$1 off=$2
+    local errs=""
+    cascade_blob_reads $((1 + off)); [[ $reads -gt 0 ]] || errs+="$when: pos (index reads j) read no blobs. "
+    cascade_blob_reads $((2 + off)); [[ $reads -le 0 ]] || errs+="$when: fn read blobs $reads times; its index calls upper() on name. "
+    cascade_blob_reads $((3 + off)); [[ $reads -le 0 ]] || errs+="$when: lit read blobs $reads times; its WHERE compares name to 'b'. "
+    cascade_blob_reads $((4 + off)); [[ $reads -gt 0 ]] || errs+="$when: alt (index added by ALTER reads j) read no blobs. "
+    cascade_blob_reads $((5 + off)); [[ $reads -le 0 ]] || errs+="$when: drp read blobs $reads times; ALTER dropped its blob index. "
+    cascade_blob_reads $((6 + off)); [[ $reads -gt 0 ]] || errs+="$when: trn (truncated, index reads j) read no blobs. "
+    failures+="$errs"
+}
+
+check "on the master that ran the DDL ($master)" 0
+
+# Move mastership to a node that applied all of the above as a replicant, without restarting anything
+for attempt in 1 2 3; do
+    downgrade_master > /dev/null || failexit "downgrade failed"
+    master=$(current_master)
+    [[ "$master" != "$first_master" ]] && break
+done
+[[ "$master" != "$first_master" ]] || failexit "mastership did not move off $first_master"
+echo "new master after downgrade: $master"
+
+check "on the new master $master after downgrade" 10
+
+for t in pos fn lit alt drp trn; do
+    n=$(sql "select count(*) from $t")
+    [[ "$n" == "0" ]] || failures+="expected the cascades to empty $t, got $n rows. "
+    verify $t
+done
+
+# Kill the master in the middle of an ALTER that adds an expression index over column j; the new master
+# resumes the schema change while cascades delete rows and rows are updated, which needs the new table
+# version's ix_blob when j is a blob.  $1 is the table, $2 the declaration of j.
+kill_mid_alter() {
+    local t=$1 jdecl=$2 pt=${1}_p
+    sql "create table $pt {schema{int id} keys{\"PK\" = id}}" > /dev/null || failexit "create $pt"
+    local csc2="schema{int id int pid $jdecl} keys{\"CK\" = id dup \"FK\" = pid %s}
+          constraints{\"FK\" -> <\"$pt\":\"PK\"> on delete cascade}"
+    sql "create table $t {$(printf "$csc2" '')}" > /dev/null || failexit "create $t"
+    sql "insert into $pt select value from generate_series(1, 400)" > /dev/null || failexit "insert $pt"
+    sql "insert into $t select value, value, '{\"t\":\"' || (value % 3) || '\",\"pad\":$long}' from generate_series(1, 400)" \
+        > /dev/null || failexit "insert $t"
+    wait_applied "select count(*) from $t" 400 "the inserts into $t"
+
+    send_all "bdb setattr SC_FORCE_DELAY 1"
+    send_all "scdelay 100"
+    (sql "alter table $t {$(printf "$csc2" "$ex_j")}" > alter_$t.out 2>&1) &
+    local alter_pid=$!
+    sleep 8
+    sc_running $master || failexit "the alter of $t is not running on $master before the kill"
+
+    local killed=$master
+    echo "$t: killing master $killed during the alter"
+    kill_restart_node $killed 2 1
+    master=$(current_master)
+    echo "$t: master after the kill: $master"
+    [[ "$master" != "$killed" ]] || echo "WARN: $killed is master again after its restart"
+    wait $alter_pid
+
+    local resumed=0
+    for i in $(seq 1 60); do
+        sc_running $master && { resumed=1; break; }
+        sleep 1
+    done
+    [[ $resumed == 1 ]] || failexit "the alter of $t was not resumed on $master"
+    send "scdelay 100"
+
+    local before=$(blob_reads) errs=0
+    send "debg 120"
+    for i in $(seq 1 40); do
+        sql "delete from $pt where id = $i" > /dev/null || errs=$((errs + 1))
+        sql "update $t set id = id + 1000 where id = $((i + 100))" > /dev/null || errs=$((errs + 1))
+    done
+    send "debg 0"
+    local still=0
+    sc_running $master && still=1
+    echo "$t: blob reads on $master during the resumed alter: $(( $(blob_reads) - before )); alter still running after the writes: $still"
+    [[ $errs == 0 ]] || failures+="$t: $errs cascaded writes failed during the resumed alter. "
+
+    send_all "scdelay 0"
+    for i in $(seq 1 300); do
+        sc_running $master || break
+        sleep 1
+    done
+    sc_running $master && failexit "the resumed alter of $t did not finish"
+    wait_applied "select count(*) from comdb2_keys where tablename = '$t' and keyname = 'EX'" 1 "the resumed alter of $t"
+    sleep 5
+    for n in $CLUSTER; do
+        echo "$n: $t count(*), full-scan rows, deleted ids left, ids left unmoved, moved ids:" \
+            $(sqlh $n "select count(*) from $t") \
+            $(sqlh $n "select count(*), sum(id <= 40), sum(id between 101 and 140), sum(id >= 1000) from $t where id + 0 > 0")
+    done
+    local n=$(sql "select count(*) from $t")
+    [[ "$n" == "360" ]] || failures+="$t: count(*) is $n after the resumed alter, want 360. "
+    verify $t
+}
+
+sc_running() { sqlh $1 "exec procedure sys.cmd.send('stat')" 2> /dev/null | grep -q "Schema change in progress"; }
+
+kill_mid_alter sc "vutf8 j[20]"
+# Control: the same schema change over a cstring, where ix_blob plays no part
+kill_mid_alter scc "cstring j[64]"
+
+[[ -z "$failures" ]] || failexit "$failures"
+echo "Success"

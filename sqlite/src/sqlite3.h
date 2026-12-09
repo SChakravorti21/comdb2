@@ -6317,6 +6317,13 @@ int sqlite3_table_index_funcs(
   char *** pzFuncs,             /* OUTPUT: The application defined functions */
   int*nFuncs                    /* OUTPUT: The number of application defined functions used */
 );
+int sqlite3_table_index_expr_columns(
+  sqlite3 *db,                  /* Connection handle */
+  const char *zDbName,          /* Database name or NULL */
+  const char *zTableName,       /* Table name */
+  int **paRead,                 /* OUTPUT: per-column flags, freed with sqlite3_free() */
+  int *pnCol                    /* OUTPUT: number of columns */
+);
 #endif /* defined(SQLITE_BUILDING_FOR_COMDB2) */
 
 /*
