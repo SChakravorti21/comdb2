@@ -1,0 +1,16 @@
+drop table if exists t17
+create table t17(a int, b int)$$
+create index t17_b on t17(b)
+insert into t17 select value, value from generate_series(1, 200)
+-- ANALYZE samples index files straight from disk, and a replica acknowledges a
+-- write before applying it. Reading the rows back waits for the write, and the
+-- flush puts it on disk.
+select count(*) from t17
+exec procedure sys.cmd.send("flush")
+exec procedure sys.cmd.send("setsqlattr analyze_empty_tables off")
+ANALYZE t17
+select count(*) from sqlite_stat4 where tbl="t17"
+exec procedure sys.cmd.send("setsqlattr analyze_empty_tables on")
+ANALYZE t17
+select count(*) from sqlite_stat4 where tbl="t17"
+exec procedure sys.cmd.send("setsqlattr analyze_empty_tables off")
