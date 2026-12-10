@@ -3508,6 +3508,10 @@ static int openDatabase(
   /* Building a bloom filter reads the whole inner table, so SELECTV and
   ** SERIAL record rows the query never uses and fail on unrelated writes. */
   db->dbOptFlags |= SQLITE_BloomFilter;
+  /* EXPLAIN QUERY PLAN ids are opcode addresses, and OP_ReleaseReg is only
+  ** emitted by SQLITE_DEBUG builds, so leaving it on makes plan output
+  ** differ between debug and release builds. */
+  db->dbOptFlags |= SQLITE_ReleaseReg;
 #endif
   db->errMask = (flags & SQLITE_OPEN_EXRESCODE)!=0 ? 0xffffffff : 0xff;
   db->nDb = 2;
