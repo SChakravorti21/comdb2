@@ -1367,10 +1367,6 @@ void sqlite3Insert(
               pTab->zName);
       goto insert_cleanup;
     }
-    if( IsView(pTab) ){
-      sqlite3ErrorMsg(pParse, "cannot UPSERT a view");
-      goto insert_cleanup;
-    }
 #if defined(SQLITE_BUILDING_FOR_COMDB2)
     if( unlikely(get_dbtable_by_name(pTab->zName) == NULL) ){
       sqlite3ErrorMsg(pParse, "UPSERT not supported on partition or view \"%s\"",
@@ -1378,6 +1374,10 @@ void sqlite3Insert(
       goto insert_cleanup;
     }
 #endif /* defined(SQLITE_BUILDING_FOR_COMDB2) */
+    if( IsView(pTab) ){
+      sqlite3ErrorMsg(pParse, "cannot UPSERT a view");
+      goto insert_cleanup;
+    }
     if( sqlite3HasExplicitNulls(pParse, pUpsert->pUpsertTarget) ){
       goto insert_cleanup;
     }
