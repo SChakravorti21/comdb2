@@ -273,11 +273,31 @@ proc maybe_trace { message } {
     }
 }
 
+proc is_eqp_result { db } {
+    if {[cdb2 colcount $db] != 4} {return false}
+    for {set index 0} {$index < 4} {incr index} {
+        lappend names [cdb2 colname $db $index]
+    }
+    return [expr {$names eq {id parent notused detail}}]
+}
+
 # EXPLAIN QUERY PLAN's notused column holds the planner's cost estimate, which
 # changes with server settings such as sql_stat4_scan even when the plan does
 # not, so expectations show it as xx.
+#
+# Its id and parent columns are opcode addresses, which differ between debug
+# and release builds because SQLITE_DEBUG emits extra opcodes, so expectations
+# number the nodes 1, 2, 3... in the order they appear.
 proc grab_cdb2_value { db index format } {
-    if {[cdb2 colname $db $index] eq "notused"} {return xx}
+    set name [cdb2 colname $db $index]
+    if {$name eq "notused"} {return xx}
+    if {($name eq "id" || $name eq "parent") && [is_eqp_result $db]} {
+        set value [cdb2 colvalue $db $index]
+        if {$name eq "id"} {
+            dict set ::eqp_node_numbers $value [dict size $::eqp_node_numbers]
+        }
+        return [dict get $::eqp_node_numbers $value]
+    }
     return [maybe_quote_value $db $index $format]
 }
 
@@ -289,6 +309,7 @@ proc grab_cdb2_results { db varName {format csv} } {
     # names.
     set tabs2 [expr {$format eq "tabs2"}]
     if {[string length $varName] > 0} {upvar 1 $varName result}
+    set ::eqp_node_numbers [dict create 0 0]
     set once false
     while {[cdb2 next $db]} {
         if {$list} {
