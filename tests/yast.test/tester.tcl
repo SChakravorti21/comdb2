@@ -1622,7 +1622,6 @@ proc execsql {sql {options ""} {params {}}} {
     set rc 0
 
     if {[lsearch -exact $options count] != -1
-     || [lsearch -exact $options cksort] != -1
      || [lsearch -exact $options count_steps] != -1} {
       set cost ""
       catch {do_cdb2_defquery $query $format cost $params} outputs

@@ -202,13 +202,13 @@ do_test index6-2.2 {
   }
 } {/(SEARCH|SCAN) t2 USING INDEX .T2A1_/}
 # Only upstream's stat4 branch is kept, because comdb2 always uses stat4.
-  execsql ANALYZE
-  do_test index6-2.3stat4 {
-    execsql {
-      EXPLAIN QUERY PLAN
-      SELECT * FROM t2 WHERE a IS NOT NULL;
-    }
-  } {/(SEARCH|SCAN) t2 USING INDEX .T2A1_/}
+execsql ANALYZE
+do_test index6-2.3stat4 {
+  execsql {
+    EXPLAIN QUERY PLAN
+    SELECT * FROM t2 WHERE a IS NOT NULL;
+  }
+} {/(SEARCH|SCAN) t2 USING INDEX .T2A1_/}
 do_test index6-2.4 {
   execsql {
     EXPLAIN QUERY PLAN
