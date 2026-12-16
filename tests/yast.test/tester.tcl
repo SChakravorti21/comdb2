@@ -467,11 +467,13 @@ proc cksort {sql} {
 
 # Upstream counts executions of OP_Sort and OP_SorterSort, which a comdb2
 # client can't see, so this looks for those opcodes in the statement's
-# bytecode instead.  The cost report's "temp index" lines are no substitute:
-# they also count the ephemeral tables behind DISTINCT, IN lists and OR terms.
+# bytecode instead.
 proc ran_sort {sql {params {}}} {
+  # Skip statements that are commented out.
   if {[string index $sql 0] eq "#"} {return 0}
+  # Grab the VDBE.
   set code [do_cdb2_defquery "explain $sql" csv "" $params]
+  # Check if it has the sort opcodes.
   return [regexp {\yopcode='?(Sort|SorterSort)'?[,)]} $code]
 }
 
@@ -891,7 +893,7 @@ proc query_plan_graph {sql {params {}}} {
   }
   set a "\n  QUERY PLAN\n"
   append a [append_graph "  " dx cx 0]
-  regsub -all { 0x[A-F0-9]+\y} $a { xxxxxx} a
+  regsub -all {SUBQUERY 0x[A-F0-9]+\y} $a {SUBQUERY xxxxxx} a
   regsub -all {(MATERIALIZE|CO-ROUTINE|SUBQUERY) \d+\y} $a {\1 xxxxxx} a
   regsub -all {\((join|subquery)-\d+\)} $a {(\1-xxxxxx)} a
   return $a
@@ -944,11 +946,15 @@ proc append_graph {prefix dxname cxname level} {
 #
 proc do_eqp_test {name sql res} {
   if {[regexp {^\s+QUERY PLAN\n} $res]} {
+
     set query_plan [query_plan_graph $sql]
+
     if {[list {*}$query_plan]==[list {*}$res]} {
       uplevel [list do_test $name [list set {} ok] ok]
     } else {
-      uplevel [list do_test $name [list query_plan_graph $sql] $res]
+      uplevel [list \
+        do_test $name [list query_plan_graph $sql] $res
+      ]
     }
   } else {
     if {[string index $res 0]!="/"} {
@@ -1616,6 +1622,7 @@ proc execsql {sql {options ""} {params {}}} {
     set rc 0
 
     if {[lsearch -exact $options count] != -1
+     || [lsearch -exact $options cksort] != -1
      || [lsearch -exact $options count_steps] != -1} {
       set cost ""
       catch {do_cdb2_defquery $query $format cost $params} outputs
@@ -1689,11 +1696,8 @@ proc execsql {sql {options ""} {params {}}} {
       }
     }
 
-    if {[lsearch -exact $options cksort] != -1} {
-      lappend r [expr {[ran_sort $query $params] ? "sort" : "nosort"}]
-    }
-
     if {[lsearch -exact $options count] != -1
+     || [lsearch -exact $options cksort] != -1
      || [lsearch -exact $options count_steps] != -1} {
       set cost [split $cost \n]
     } else {
@@ -1743,6 +1747,10 @@ proc execsql {sql {options ""} {params {}}} {
         incr tmp_find $count1
         continue
       }
+    }
+
+    if {[lsearch -exact $options cksort] != -1} {
+      lappend r [expr {[ran_sort $query $params] ? "sort" : "nosort"}]
     }
 
     if {[lsearch -exact $options count_steps] != -1} {
