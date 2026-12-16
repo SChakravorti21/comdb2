@@ -474,13 +474,6 @@ proc do_it_to_the_index_name {origidx} {
   return [string tolower $idx]
 }
 
-proc patch_query_plan {idx orig} {
-  if {[string match "sqlite_autoindex_*" $idx]} {
-    return "\{\}"
-  }
-  return $orig
-}
-
 proc get_prefix {} {
   global file_path
   global test_name
@@ -501,82 +494,24 @@ proc get_csc2_file_name {name} {
 
 # This procedure executes the SQL.  Then it appends to the result the
 # "sort" or "nosort" keyword (as in the cksort procedure above) then
-# it appends the ::sqlite_query_plan variable.
+# a table name and an index name, or "*", for each table the plan reads.
+# This follows upstream's queryplan in where2.test; comdb2 index names look
+# like $T2A2_49F2A39 and are reported as t2a2.
 proc queryplan {sql} {
   set data [execsql $sql cksort]
-  set plans [do_cdb2_defquery "explain query plan $sql"]
-  set plans [split $plans "\n"]
-
+  set plans [split [do_cdb2_defquery "explain query plan $sql"] "\n"]
   foreach plan $plans {
-    set as ""
-    set idx ""
-    set table ""
-    set detail ""
-
-    regexp {^\(.*detail='(.+)'\)$} $plan _ detail
-    #puts stderr "detail... $detail"
-    set found [regexp {^SEARCH TABLE ([[:alnum:]]+) AS ([[:alnum:]]+) USING(?: COVERING)?? INDEX ([$_[:alnum:]]+) .*$} $detail _ table as idx]
-    if {$found} {
+    set x ""
+    regexp {^\(.*detail='(.+)'\)$} $plan _ x
+    if {[regexp {SCAN CONSTANT} $x]} {
+      # noop
+    } elseif {[regexp {(SCAN|SEARCH) (\w+ AS )?(\w+) USING.* INDEX ([$\w]+)\y} \
+        $x all ss as tab idx]} {
       set idx [do_it_to_the_index_name $idx]
-      set as [patch_query_plan $idx $as]
-      set data [concat $data $as $idx]
-      continue
+      lappend data $tab $idx
+    } elseif {[regexp {(SCAN|SEARCH) (\w+ AS )?(\w+)\y} $x all ss as tab]} {
+      lappend data $tab *
     }
-
-    set found [regexp {^USE TEMP B-TREE FOR(?: RIGHT PART OF)?? ORDER BY$} $detail ]
-    if {$found} {
-      continue
-    }
-
-    set found [regexp {^COMPOUND SUBQUERIES [[:alnum:]]+ .*$} $detail ]
-    if {$found} {
-      continue
-    }
-
-    set found [regexp {^EXECUTE LIST SUBQUERY [[:alnum:]]+$} $detail ]
-    if {$found} {
-      continue
-    }
-
-    set found [regexp {^SEARCH TABLE ([[:alnum:]]+) USING(?: COVERING)?? INDEX ([$_[:alnum:]]+) .*$} $detail _ table idx]
-    if {$found} {
-      set idx [do_it_to_the_index_name $idx]
-      #AZ matches more without this: set table [patch_query_plan $idx $table]
-      set data [concat $data $table $idx]
-      continue
-    }
-
-    set found [regexp {^SEARCH TABLE ([[:alnum:]]+) USING INTEGER PRIMARY KEY.*$} $detail _ table]
-    if {$found} {
-      set data [concat $data $table "*"]
-      continue
-    }
-
-    set found [regexp {^SCAN TABLE ([[:alnum:]]+) USING INTEGER PRIMARY KEY .*$} $detail _ table]
-    if {$found} {
-      set data [concat $data $table "*"]
-      continue
-    }
-
-    set found [regexp {^SCAN TABLE ([[:alnum:]]+) AS ([[:alnum:]]+) .*$} $detail _ table as]
-    if {$found} {
-      set data [concat $data $as "*"]
-      continue
-    }
-
-    set found [regexp {^SCAN TABLE ([[:alnum:]]+)$} $detail _ table]
-    if {$found} {
-      set data [concat $data $table "*"]
-      continue
-    }
-
-    set found [regexp {^SCAN TABLE ([[:alnum:]]+) .*$} $detail _ table]
-    if {$found} {
-      set data [concat $data $table "*"]
-      continue
-    }
-
-    set data [concat $data $plan]
   }
   return $data
 }
@@ -948,6 +883,7 @@ proc query_plan_graph {sql {params {}}} {
   append a [append_graph "  " dx cx 0]
   regsub -all { 0x[A-F0-9]+\y} $a { xxxxxx} a
   regsub -all {(MATERIALIZE|CO-ROUTINE|SUBQUERY) \d+\y} $a {\1 xxxxxx} a
+  regsub -all {\((join|subquery)-\d+\)} $a {(\1-xxxxxx)} a
   return $a
 }
 
@@ -998,7 +934,12 @@ proc append_graph {prefix dxname cxname level} {
 #
 proc do_eqp_test {name sql res} {
   if {[regexp {^\s+QUERY PLAN\n} $res]} {
-    uplevel do_test $name [list [list query_plan_graph $sql]] [list $res]
+    set query_plan [query_plan_graph $sql]
+    if {[list {*}$query_plan]==[list {*}$res]} {
+      uplevel [list do_test $name [list set {} ok] ok]
+    } else {
+      uplevel [list do_test $name [list query_plan_graph $sql] $res]
+    }
   } else {
     if {[string index $res 0]!="/"} {
       set res "/*$res*/"
