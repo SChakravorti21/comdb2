@@ -317,16 +317,6 @@ repositories, which have to change when the upgrade ships.
   warnings under gcc 13.3.1 and clang 21.1.2 with `-DCOMDB2_TEST=1`, the same
   as `main`.
 
-- **TODO**: Decide whether four yast cases show comdb2 bugs. They pin
-  comdb2's output because it differs from upstream 3.51.2's expectation in
-  more than naming:
-  - where2-6.21 to 6.23 (upstream `where2.test:472`, 478 and 484): comdb2
-    sorts. Upstream expects no sort, and the tables and indexes chosen are the
-    same.
-  - index6-8.1 (upstream `index6.test:318`): comdb2 reads t8b through a
-    covering index. Upstream's plan uses the same index but not as a covering
-    index.
-
 - **TODO** (parked): Decide how a reader releases its page locks once a scan
   has ended, now that SQLite no longer closes the scan's cursors early. Not
   being worked on yet; measure how much longer writers wait (`sqlite-wip`
@@ -1712,3 +1702,22 @@ with and once without `-DSQLITE_BUILDING_FOR_COMDB2`.
 
   Run yast with `LANG=C.UTF-8`. Otherwise tclsh reads the test files as
   Latin-1, and `regexp1-2.20` to `2.22` and `3.1` fail on every build type.
+
+- **DECISION**: comdb2's yast reports a sort when the statement's EXPLAIN
+  output has a `Sort` or `SorterSort` opcode (`ran_sort` in `tester.tcl`).
+  This brings 35 more assertions in line with upstream's tests.
+
+  comdb2's yast used to report a sort for any temp index in the cost report,
+  which includes the temporary tables behind IN lists, OR terms and
+  DISTINCT. So cases such as where2-6.21 to 6.23 expected sorts that
+  upstream's tests say don't happen.
+
+  An opcode in the program may never run, but no case in comdb2's yast hits
+  this. The only cases where comdb2's yast reports a sort and upstream's
+  tests don't are where2-7.2 and 7.4. Their sorter also runs on plain SQLite
+  3.51.2 once the indexes are non-unique, as comdb2 declares them.
+
+  Real differences remain. where2-2.1, 7.2 and 7.4 sort in comdb2 because
+  comdb2 tells SQLite no index is unique. In index6-8.1, comdb2's copy
+  declares `x text`, so comdb2 reads t8b through a covering index; stock
+  SQLite does the same with that schema.
