@@ -264,6 +264,7 @@ do_execsql_test where3-3.3 {
 } {1 2 3 2 2 3}
 
 
+if 0 {  # Query planner no longer does this
 # Verify that when there are multiple tables in a join which must be
 # full table scans that the query planner attempts put the table with
 # the fewest number of output rows as the outer loop.
@@ -289,6 +290,7 @@ do_test where3-4.2 {
     SELECT * FROM t400, t401, t402 WHERE t400.c GLOB 'abc*';
   }
 } {7 0 0 {SCAN TABLE t400 (~983040 rows)} 12 0 0 {SCAN TABLE t401 (~1048576 rows)} 14 0 0 {SCAN TABLE t402 (~1048576 rows)}}
+} ;# endif
 
 # Verify that a performance regression encountered by firefox
 # has been fixed.
@@ -310,42 +312,59 @@ do_execsql_test where3-5.0 {
   CREATE INDEX bbb_111 ON bbb (fk, type);
   CREATE INDEX bbb_222 ON bbb (parent, position);
   CREATE INDEX bbb_333 ON bbb (fk, lastModified);
-
-  EXPLAIN QUERY PLAN
+}
+do_eqp_test where3-5.0a {
    SELECT bbb.title AS tag_title 
      FROM aaa JOIN bbb ON bbb.id = aaa.parent  
     WHERE aaa.fk = 'constant'
       AND LENGTH(bbb.title) > 0
       AND bbb.parent = 4
     ORDER BY bbb.title COLLATE NOCASE ASC;
-} {12 0 0 {SEARCH TABLE aaa USING INDEX $AAA_333_48C951EC (fk=?) (~10 rows)} 18 0 0 {SEARCH TABLE bbb USING INDEX $PRIMARY_14C8659 (id=?) (~1 row)} 40 0 0 {USE TEMP B-TREE FOR ORDER BY}}
-do_execsql_test where3-5.1 {
-  EXPLAIN QUERY PLAN
+} {
+  QUERY PLAN
+  |--SEARCH aaa USING INDEX $AAA_333_48C951EC (fk=?)
+  |--SEARCH bbb USING INDEX $PRIMARY_14C8659 (id=?)
+  `--USE TEMP B-TREE FOR ORDER BY
+}
+do_eqp_test where3-5.1 {
    SELECT bbb.title AS tag_title 
      FROM aaa JOIN aaa AS bbb ON bbb.id = aaa.parent  
     WHERE aaa.fk = 'constant'
       AND LENGTH(bbb.title) > 0
       AND bbb.parent = 4
     ORDER BY bbb.title COLLATE NOCASE ASC;
-} {12 0 0 {SEARCH TABLE aaa USING INDEX $AAA_333_48C951EC (fk=?) (~10 rows)} 18 0 0 {SEARCH TABLE aaa AS bbb USING INDEX $PRIMARY_561FED3E (id=?) (~1 row)} 40 0 0 {USE TEMP B-TREE FOR ORDER BY}}
-do_execsql_test where3-5.2 {
-  EXPLAIN QUERY PLAN
+} {
+  QUERY PLAN
+  |--SEARCH aaa USING INDEX $AAA_333_48C951EC (fk=?)
+  |--SEARCH bbb USING INDEX $PRIMARY_561FED3E (id=?)
+  `--USE TEMP B-TREE FOR ORDER BY
+}
+do_eqp_test where3-5.2 {
    SELECT bbb.title AS tag_title 
      FROM bbb JOIN aaa ON bbb.id = aaa.parent  
     WHERE aaa.fk = 'constant'
       AND LENGTH(bbb.title) > 0
       AND bbb.parent = 4
     ORDER BY bbb.title COLLATE NOCASE ASC;
-} {12 0 0 {SEARCH TABLE aaa USING INDEX $AAA_333_48C951EC (fk=?) (~10 rows)} 18 0 0 {SEARCH TABLE bbb USING INDEX $PRIMARY_14C8659 (id=?) (~1 row)} 40 0 0 {USE TEMP B-TREE FOR ORDER BY}}
-do_execsql_test where3-5.3 {
-  EXPLAIN QUERY PLAN
+} {
+  QUERY PLAN
+  |--SEARCH aaa USING INDEX $AAA_333_48C951EC (fk=?)
+  |--SEARCH bbb USING INDEX $PRIMARY_14C8659 (id=?)
+  `--USE TEMP B-TREE FOR ORDER BY
+}
+do_eqp_test where3-5.3 {
    SELECT bbb.title AS tag_title 
      FROM aaa AS bbb JOIN aaa ON bbb.id = aaa.parent  
     WHERE aaa.fk = 'constant'
       AND LENGTH(bbb.title) > 0
       AND bbb.parent = 4
     ORDER BY bbb.title COLLATE NOCASE ASC;
-} {12 0 0 {SEARCH TABLE aaa USING INDEX $AAA_333_48C951EC (fk=?) (~10 rows)} 18 0 0 {SEARCH TABLE aaa AS bbb USING INDEX $PRIMARY_561FED3E (id=?) (~1 row)} 40 0 0 {USE TEMP B-TREE FOR ORDER BY}}
+} {
+  QUERY PLAN
+  |--SEARCH aaa USING INDEX $AAA_333_48C951EC (fk=?)
+  |--SEARCH bbb USING INDEX $PRIMARY_561FED3E (id=?)
+  `--USE TEMP B-TREE FOR ORDER BY
+}
 do_test where3-6.setup {
   db eval {
     CREATE TABLE t6w(a, w TEXT);

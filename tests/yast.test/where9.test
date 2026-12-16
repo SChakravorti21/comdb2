@@ -453,9 +453,16 @@ ifcapable explain {
   # The (c=31031 OR d IS NULL) clause is preferred over b>1000 because
   # the former is an equality test which is expected to return fewer rows.
   #
-  do_test where9-5.1 {
-    queryplan { SELECT a FROM t1 WHERE b>1000 AND (c=31031 OR d IS NULL) }
-  } {92 93 97 nosort (id=5, parent=0, notused=0, detail='MULTI-INDEX OR') (id=6, parent=5, notused=0, detail='INDEX 1') t1 t1c (id=21, parent=5, notused=0, detail='INDEX 2') t1 t1d}
+  do_eqp_test where9-5.1 {
+    SELECT a FROM t1 WHERE b>1000 AND (c=31031 OR d IS NULL)
+  } {
+    QUERY PLAN
+    `--MULTI-INDEX OR
+       |--INDEX 1
+       |  `--SEARCH t1 USING INDEX $T1C_AD3131C5 (c=?)
+       `--INDEX 2
+          `--SEARCH t1 USING INDEX $T1D_3355A466 (d=?)
+  }
 
   # In contrast, b=1000 is preferred over any OR-clause.
   #
