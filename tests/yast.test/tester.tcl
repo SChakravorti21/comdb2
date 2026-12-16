@@ -465,6 +465,16 @@ proc cksort {sql} {
   return [execsql $sql cksort]
 }
 
+# Upstream counts executions of OP_Sort and OP_SorterSort, which a comdb2
+# client can't see, so this looks for those opcodes in the statement's
+# bytecode instead.  The cost report's "temp index" lines are no substitute:
+# they also count the ephemeral tables behind DISTINCT, IN lists and OR terms.
+proc ran_sort {sql {params {}}} {
+  if {[string index $sql 0] eq "#"} {return 0}
+  set code [do_cdb2_defquery "explain $sql" csv "" $params]
+  return [regexp {\yopcode='?(Sort|SorterSort)'?[,)]} $code]
+}
+
 proc do_it_to_the_index_name {origidx} {
   set idx ""
   set found [regexp -nocase {^\$(sqlite_autoindex_[a-z0-9]+_[0-9]+)_.+$} $origidx _ idx]
@@ -1606,7 +1616,6 @@ proc execsql {sql {options ""} {params {}}} {
     set rc 0
 
     if {[lsearch -exact $options count] != -1
-     || [lsearch -exact $options cksort] != -1
      || [lsearch -exact $options count_steps] != -1} {
       set cost ""
       catch {do_cdb2_defquery $query $format cost $params} outputs
@@ -1680,8 +1689,11 @@ proc execsql {sql {options ""} {params {}}} {
       }
     }
 
+    if {[lsearch -exact $options cksort] != -1} {
+      lappend r [expr {[ran_sort $query $params] ? "sort" : "nosort"}]
+    }
+
     if {[lsearch -exact $options count] != -1
-     || [lsearch -exact $options cksort] != -1
      || [lsearch -exact $options count_steps] != -1} {
       set cost [split $cost \n]
     } else {
@@ -1694,7 +1706,6 @@ proc execsql {sql {options ""} {params {}}} {
     set idx_move 0
     set tmp_find 0
     set tmp_move 0
-    set sort 0
 
     foreach c $cost {
       set c [string trim $c]
@@ -1723,25 +1734,14 @@ proc execsql {sql {options ""} {params {}}} {
       }
       set found [regexp {^temp index finds ([0-9]+) next/prev ([0-9]+).*$} $c _ count1 count2]
       if {$found} {
-        set sort 1
         incr tmp_find $count1
         incr tmp_move $count2
         continue
       }
-      #AZ we will consider sort if using temp index
       set found [regexp {^temp index finds ([0-9]+).*$} $c _ count1]
       if {$found} {
-        set sort 1
         incr tmp_find $count1
         continue
-      }
-    }
-
-    if {[lsearch -exact $options cksort] != -1} {
-      if {$sort} {
-        lappend r sort
-      } else {
-        lappend r nosort
       }
     }
 
@@ -1749,7 +1749,7 @@ proc execsql {sql {options ""} {params {}}} {
       global gbl_scan
       global gbl_sort
       set gbl_scan $tbl_move
-      set gbl_sort $sort
+      set gbl_sort [ran_sort $query $params]
     }
 
     global gbl_count
