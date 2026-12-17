@@ -245,6 +245,9 @@ do_test index7-2.1 {
     SELECT count(*) FROM t2 WHERE a IS NOT NULL;
   }
 } {800}
+# comdb2 does not support WITHOUT ROWID tables, so t2 is an ordinary table.
+# Upstream's t2a1 also holds t2's primary key b, so it covers SELECT *.
+# Here it does not, and the plan is a plain INDEX.
 do_test index7-2.2 {
   execsql {
     EXPLAIN QUERY PLAN

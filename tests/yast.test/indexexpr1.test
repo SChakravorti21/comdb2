@@ -155,6 +155,9 @@ do_execsql_test indexexpr1-241 {
   CREATE INDEX t1abx ON t1({(cstring[20])"substr(a,b,3)"});
   SELECT id FROM t1 WHERE substr(a,b,3)<='and' ORDER BY +id;
 } {1 2 3}
+# comdb2 does not support WITHOUT ROWID tables, so t1 is an ordinary table.
+# Upstream's t1abx also holds t1's primary key id, so it covers this query.
+# Here it does not, and the plan is a plain INDEX.
 do_execsql_test indexexpr1-241eqp {
   EXPLAIN QUERY PLAN
   SELECT id FROM t1 WHERE substr(a,b,3)<='and' ORDER BY +id;
@@ -166,6 +169,7 @@ do_execsql_test indexexpr1-250 {
   SELECT id FROM t1 WHERE substr(a,b,3) IN ('and','l_t','xyz')
    ORDER BY +id;
 } {2 3 5}
+# As in indexexpr1-241eqp, t1abx does not hold id, so it is not covering.
 do_execsql_test indexexpr1-250eqp {
   EXPLAIN QUERY PLAN
   SELECT id FROM t1 WHERE substr(a,b,3) IN ('and','l_t','xyz')
