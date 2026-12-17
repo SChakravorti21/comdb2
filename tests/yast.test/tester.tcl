@@ -1262,6 +1262,8 @@ proc create_table {origquery} {
 
     switch [string toupper $type] {
       "" {
+        # comdb2 does not support untyped columns, so an untyped column
+        # becomes an int. Tests that store strings in one declare it text.
         set type "int"
       }
       "INTEGER" {

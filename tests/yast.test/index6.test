@@ -366,6 +366,9 @@ do_execsql_test index6-8.0 {
   INSERT INTO t8b VALUES('dummy', 4);
 } {}
 
+# comdb2 does not support untyped columns, so t8b declares x as text. With
+# text affinity, i8c's WHERE x = 'value' tells SQLite what x holds, so i8c
+# covers this query. Upstream's untyped x makes it a plain INDEX.
 do_eqp_test index6-8.1 {
   SELECT * FROM t8a LEFT JOIN t8b ON (x = 'value' AND y = a)
 } {
