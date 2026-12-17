@@ -393,6 +393,14 @@ repositories, which have to change when the upgrade ships.
   Run yast with `LANG=C.UTF-8`. Otherwise tclsh reads the test files as
   Latin-1, and `regexp1-2.20` to `2.22` and `3.1` fail on every build type.
 
+- **TODO**: Bring back replica write hints for UPDATE (#6452, reverted in
+  #6605). 3.51 stores a two-pass UPDATE's rowids in an ephemeral table
+  instead of a RowSet, so UPDATE no longer emits the `OP_RowSetAdd` that
+  #6452 hooks to hint index leaves. Every comdb2 UPDATE is two-pass. DELETE
+  still uses `OP_RowSetAdd` and can keep #6452's hook unchanged. The design
+  is still to be agreed with the author. Once it is back,
+  `rep_write_hints_index` cases A and C check that UPDATE hints arrive.
+
 - **TODO** (parked): Decide how a reader releases its page locks once a scan
   has ended, now that SQLite no longer closes the scan's cursors early. Not
   being worked on yet; measure how much longer writers wait (`sqlite-wip`
