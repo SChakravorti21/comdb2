@@ -1549,6 +1549,9 @@ proc execsql {sql {options ""} {params {}}} {
   global cluster
   global gbl_schemachange_delay
 
+  # Joining the lines below would turn a whole-line -- comment into a
+  # comment over everything after it.
+  regsub -all -line {^\s*--.*$} $sql "" sql
   set sql [string map [list \n ""] $sql]
   set queries [split $sql \;]
   set r [list]
@@ -1893,6 +1896,17 @@ proc ifcapable {expr code {else ""} {elsecode ""}} {
     integrityck -
     tclvar {
       set c [catch {uplevel 1 $elsecode} r]
+    }
+
+    # With STAT4, upstream makes a full table scan slightly cheaper.  comdb2
+    # does that only with sql_stat4_scan, which the stat4scan variant of
+    # this test turns on.
+    stat4 {
+      if {[string match *stat4scangenerated* $::env(DBNAME)]} {
+        set c [catch {uplevel 1 $code} r]
+      } else {
+        set c [catch {uplevel 1 $elsecode} r]
+      }
     }
     default {
       #puts "unknown capability $expr"

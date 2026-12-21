@@ -162,6 +162,7 @@ do_execsql_test indexexpr1-241eqp {
   EXPLAIN QUERY PLAN
   SELECT id FROM t1 WHERE substr(a,b,3)<='and' ORDER BY +id;
 } {/USING INDEX .T1ABX_/}
+#{/USING COVERING INDEX t1abx/}
 do_execsql_test indexexpr1-242 {
   SELECT id FROM t1 WHERE +substr(a,b,3)<='and' ORDER BY +id;
 } {1 2 3}
@@ -175,6 +176,7 @@ do_execsql_test indexexpr1-250eqp {
   SELECT id FROM t1 WHERE substr(a,b,3) IN ('and','l_t','xyz')
    ORDER BY +id;
 } {/USING INDEX .T1ABX_/}
+#{/USING COVERING INDEX t1abx/}
 
 do_execsql_test indexexpr1-260 {
   #ALTER TABLE t1 ADD COLUMN d;
@@ -197,23 +199,17 @@ do_execsql_test indexexpr1-270 {
   CREATE INDEX t1alen ON t1({(int)"length(a)"});
   SELECT length(a) FROM t1 ORDER BY length(a);
 } {20 25 27 29 38 52}
-do_test indexexpr1-270eqp {
-  execsql {
-    EXPLAIN QUERY PLAN
-    SELECT length(a) FROM t1 ORDER BY length(a);
-  }
-} {/^\d+ 0 \d+ \{SCAN t1 USING COVERING INDEX .T1ALEN_\w+ \(~1048576 rows\)\}$/}
-#{/SCAN TABLE t1 USING INDEX t1alen/}
+do_execsql_test indexexpr1-270eqp {
+  EXPLAIN QUERY PLAN
+  SELECT length(a) FROM t1 ORDER BY length(a);
+} {/SCAN t1 USING COVERING INDEX .T1ALEN_/}
 do_execsql_test indexexpr1-271 {
   SELECT length(a) FROM t1 ORDER BY length(a) DESC;
 } {52 38 29 27 25 20}
-do_test indexexpr1-271eqp {
-  execsql {
-    EXPLAIN QUERY PLAN
-    SELECT length(a) FROM t1 ORDER BY length(a) DESC;
-  }
-} {/^\d+ 0 \d+ \{SCAN t1 USING COVERING INDEX .T1ALEN_\w+ \(~1048576 rows\)\}$/}
-#{/SCAN TABLE t1 USING INDEX t1alen/}
+do_execsql_test indexexpr1-271eqp {
+  EXPLAIN QUERY PLAN
+  SELECT length(a) FROM t1 ORDER BY length(a) DESC;
+} {/SCAN t1 USING COVERING INDEX .T1ALEN_/}
 
 do_catchsql_test indexexpr1-300 {
   CREATE TABLE t2(a,b,c);

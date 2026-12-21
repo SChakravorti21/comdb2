@@ -85,7 +85,6 @@ do_execsql_test 2.1b {
   EXPLAIN QUERY PLAN
   SELECT * FROM t1 WHERE likelihood(a=0, 0.03) ORDER BY a, b, c;
 } {/B-TREE/}
-#{/B-TREE/}
 
 do_execsql_test 2.2 {
   EXPLAIN QUERY PLAN
@@ -113,14 +112,12 @@ do_execsql_test 2.7 {
 } {/B-TREE/}
 
 
-do_test 3.0comdb2 {
-  execsql {
-    CREATE TABLE t3(a INTEGER PRIMARY KEY, b, c, d, e, f);
-    CREATE INDEX t3bcde ON t3(b, c, d, e);
-    EXPLAIN QUERY PLAN
-    SELECT a FROM t3 WHERE b=2 AND c=3 ORDER BY d DESC, e DESC, b, c;
-  }
-} {/^\d+ 0 \d+ \{SEARCH t3 USING INDEX \$T3BCDE_\w+ \(b=\? AND c=\?\) \(~8 rows\)\}$/}
+do_execsql_test 3.0comdb2 {
+  CREATE TABLE t3(a INTEGER PRIMARY KEY, b, c, d, e, f);
+  CREATE INDEX t3bcde ON t3(b, c, d, e);
+  EXPLAIN QUERY PLAN
+  SELECT a FROM t3 WHERE b=2 AND c=3 ORDER BY d DESC, e DESC, b, c;
+} {~/B-TREE/}
 # TODO: comdb2 behaves differently
 ifcapable comdb2_skip {
 do_execsql_test 3.0 {

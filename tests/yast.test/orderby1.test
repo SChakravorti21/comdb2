@@ -81,7 +81,6 @@ do_test 1.2b {
     SELECT name FROM album JOIN track USING (aid) ORDER BY +title, +tn
   }
 } {/ORDER BY/}   ;# separate sorting pass due to "+" on ORDER BY terms
-#{/ORDER BY/}   ;# separate sorting pass due to "+" on ORDER BY terms
 
 # The same query with ORDER BY optimizations turned off via built-in test.
 #

@@ -320,19 +320,19 @@ do_test where2-6.7 {
     INSERT INTO t2249a(a) VALUES('0123');
     INSERT INTO t2249b VALUES(123);
   }
-    # Because a is type TEXT and b is type INTEGER, both a and b
-    # will attempt to convert to NUMERIC before the comparison.
-    # They will thus compare equal.
-    #
   queryplan {
+    -- Because a is type TEXT and b is type INTEGER, both a and b
+    -- will attempt to convert to NUMERIC before the comparison.
+    -- They will thus compare equal.
+    --
     SELECT b,a FROM t2249b CROSS JOIN t2249a WHERE a=b;
   }
 } {123 0123 nosort t2249b * t2249a sqlite_autoindex_t2249a_1}
 do_test where2-6.9 {
-    # The + operator removes affinity from the rhs.  No conversions
-    # occur and the comparison is false.  The result is an empty set.
-    #
   queryplan {
+    -- The + operator removes affinity from the rhs.  No conversions
+    -- occur and the comparison is false.  The result is an empty set.
+    --
     SELECT b,a FROM t2249b CROSS JOIN t2249a WHERE a=+b;
   }
 } {nosort t2249b * t2249a sqlite_autoindex_t2249a_1}
@@ -343,10 +343,10 @@ do_test where2-6.9.2 {
   }
 } {nosort t2249b * t2249a sqlite_autoindex_t2249a_1}
 do_test where2-6.10 {
-    # Use + on both sides of the comparison to disable indices
-    # completely.  Make sure we get the same result.
-    #
   queryplan {
+    -- Use + on both sides of the comparison to disable indices
+    -- completely.  Make sure we get the same result.
+    --
     SELECT b,a FROM t2249b CROSS JOIN t2249a WHERE +a=+b;
   }
 } {nosort t2249b * t2249a sqlite_autoindex_t2249a_1}
