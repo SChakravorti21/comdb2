@@ -219,17 +219,16 @@ do_test where8-3.5 {
 } {2 2 2 4 3 3 3 4 0 1}
 
 do_test where8-3.6 {
-  # Upstream orders by t1.rowid, which needs a sort.  comdb2 has no rowid,
-  # so this orders by t1.a, which needs none.
+  # The first part of the WHERE clause in this query, (a=2 OR a=3) is
+  # transformed into "a IN (2, 3)". This is why the sort is required.
   #
   execsql_status {
     SELECT a, d 
     FROM t1, t2 
-    WHERE (a = 2 OR a = 3) AND (d = a OR e = 'sixteen')
-    ORDER BY t1.a
+    WHERE (a = 2 OR a = 3) AND (d = +a OR e = 'sixteen')
+    ORDER BY t1.rowid
   }
-} {2 2 2 4 3 3 3 4 0 0}
-
+} {2 2 2 4 3 3 3 4 0 1}
 do_test where8-3.7 {
   execsql_status {
     SELECT a, d 

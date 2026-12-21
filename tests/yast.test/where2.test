@@ -95,14 +95,14 @@ comdb2_omit_test do_test where2-2.3 {
 #
 do_test where2-3.1 {
   queryplan {
-    SELECT * FROM t1 ORDER BY w LIMIT 2
+    SELECT * FROM t1 ORDER BY rowid LIMIT 2
   }
-} {1 0 4 4 2 1 9 10 nosort t1 i1w}
+} {1 0 4 4 2 1 9 10 nosort t1 *}
 do_test where2-3.2 {
   queryplan {
-    SELECT * FROM t1 ORDER BY w DESC LIMIT 2
+    SELECT * FROM t1 ORDER BY rowid DESC LIMIT 2
   }
-} {100 6 10201 10207 99 6 10000 10006 nosort t1 i1w}
+} {100 6 10201 10207 99 6 10000 10006 nosort t1 *}
 
 # The IN operator can be used by indices at multiple layers
 #
