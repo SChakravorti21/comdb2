@@ -95,12 +95,12 @@ comdb2_omit_test do_test where2-2.3 {
 #
 do_test where2-3.1 {
   queryplan {
-    SELECT * FROM t1 ORDER BY w LIMIT 2
+    SELECT * FROM t1 ORDER BY rowid LIMIT 2
   }
 } {1 0 4 4 2 1 9 10 nosort t1 *}
 do_test where2-3.2 {
   queryplan {
-    SELECT * FROM t1 ORDER BY w DESC LIMIT 2
+    SELECT * FROM t1 ORDER BY rowid DESC LIMIT 2
   }
 } {100 6 10201 10207 99 6 10000 10006 nosort t1 *}
 
@@ -136,7 +136,7 @@ ifcapable subquery {
                          AND x>0 AND x<10
         ORDER BY w
       }
-    } {99 6 10000 10006 100 6 10201 10207 sort t1 i1zyx (id=11, parent=0, notused=0, detail='LIST SUBQUERY 2') (id=12, parent=11, notused=0, detail='COMPOUND QUERY') (id=13, parent=12, notused=0, detail='LEFT-MOST SUBQUERY') (id=15, parent=13, notused=0, detail='SCAN CONSTANT ROW') (id=19, parent=12, notused=0, detail='UNION USING TEMP B-TREE') (id=20, parent=19, notused=0, detail='SCAN CONSTANT ROW')}
+    } {99 6 10000 10006 100 6 10201 10207 sort t1 i1zyx}
     do_test where2-4.5 {
       queryplan {
         SELECT * FROM t1 WHERE z IN (SELECT 10207 UNION SELECT 10006)
@@ -144,7 +144,7 @@ ifcapable subquery {
                          AND x>0 AND x<10
         ORDER BY w
       }
-    } {99 6 10000 10006 100 6 10201 10207 sort t1 i1zyx (id=11, parent=0, notused=0, detail='LIST SUBQUERY 2') (id=12, parent=11, notused=0, detail='COMPOUND QUERY') (id=13, parent=12, notused=0, detail='LEFT-MOST SUBQUERY') (id=15, parent=13, notused=0, detail='SCAN CONSTANT ROW') (id=19, parent=12, notused=0, detail='UNION USING TEMP B-TREE') (id=20, parent=19, notused=0, detail='SCAN CONSTANT ROW') (id=37, parent=0, notused=0, detail='LIST SUBQUERY 4') (id=38, parent=37, notused=0, detail='COMPOUND QUERY') (id=39, parent=38, notused=0, detail='LEFT-MOST SUBQUERY') (id=41, parent=39, notused=0, detail='SCAN CONSTANT ROW') (id=45, parent=38, notused=0, detail='UNION USING TEMP B-TREE') (id=46, parent=45, notused=0, detail='SCAN CONSTANT ROW')}
+    } {99 6 10000 10006 100 6 10201 10207 sort t1 i1zyx}
   }
   do_test where2-4.6a {
     queryplan {
@@ -153,7 +153,7 @@ ifcapable subquery {
          AND y IN (10000,10001,10002,10003,10004,10005)
        ORDER BY x
     }
-  } {99 6 10000 10006 sort t1 i1xy}
+  } {99 6 10000 10006 nosort t1 i1xy}
   do_test where2-4.6b {
     queryplan {
       SELECT * FROM t1
@@ -161,7 +161,7 @@ ifcapable subquery {
          AND y IN (10000,10001,10002,10003,10004,10005)
        ORDER BY x DESC
     }
-  } {99 6 10000 10006 sort t1 i1xy}
+  } {99 6 10000 10006 nosort t1 i1xy}
   do_test where2-4.6c {
     queryplan {
       SELECT * FROM t1
@@ -169,7 +169,7 @@ ifcapable subquery {
          AND y IN (10000,10001,10002,10003,10004,10005)
        ORDER BY x, y
     }
-  } {99 6 10000 10006 sort t1 i1xy}
+  } {99 6 10000 10006 nosort t1 i1xy}
   do_test where2-4.6d {
     queryplan {
       SELECT * FROM t1
@@ -202,7 +202,7 @@ ifcapable subquery {
            UNION ALL SELECT 10006 UNION ALL SELECT 10207)
         ORDER BY w
       }
-    } {99 6 10000 10006 100 6 10201 10207 sort t1 i1zyx (id=11, parent=0, notused=0, detail='LIST SUBQUERY 4') (id=12, parent=11, notused=0, detail='COMPOUND QUERY') (id=13, parent=12, notused=0, detail='LEFT-MOST SUBQUERY') (id=14, parent=13, notused=0, detail='SCAN CONSTANT ROW') (id=18, parent=12, notused=0, detail='UNION ALL') (id=19, parent=18, notused=0, detail='SCAN CONSTANT ROW') (id=23, parent=12, notused=0, detail='UNION ALL') (id=24, parent=23, notused=0, detail='SCAN CONSTANT ROW') (id=28, parent=12, notused=0, detail='UNION ALL') (id=29, parent=28, notused=0, detail='SCAN CONSTANT ROW')}
+    } {99 6 10000 10006 100 6 10201 10207 sort t1 i1zyx}
   }
 
 } ;# ifcapable subquery
@@ -320,19 +320,19 @@ do_test where2-6.7 {
     INSERT INTO t2249a(a) VALUES('0123');
     INSERT INTO t2249b VALUES(123);
   }
-    # Because a is type TEXT and b is type INTEGER, both a and b
-    # will attempt to convert to NUMERIC before the comparison.
-    # They will thus compare equal.
-    #
   queryplan {
+    -- Because a is type TEXT and b is type INTEGER, both a and b
+    -- will attempt to convert to NUMERIC before the comparison.
+    -- They will thus compare equal.
+    --
     SELECT b,a FROM t2249b CROSS JOIN t2249a WHERE a=b;
   }
-} {123 0123 nosort t2249b * t2249a *}
+} {123 0123 nosort t2249b * t2249a sqlite_autoindex_t2249a_1}
 do_test where2-6.9 {
-    # The + operator removes affinity from the rhs.  No conversions
-    # occur and the comparison is false.  The result is an empty set.
-    #
   queryplan {
+    -- The + operator removes affinity from the rhs.  No conversions
+    -- occur and the comparison is false.  The result is an empty set.
+    --
     SELECT b,a FROM t2249b CROSS JOIN t2249a WHERE a=+b;
   }
 } {nosort t2249b * t2249a sqlite_autoindex_t2249a_1}
@@ -343,38 +343,38 @@ do_test where2-6.9.2 {
   }
 } {nosort t2249b * t2249a sqlite_autoindex_t2249a_1}
 do_test where2-6.10 {
-    # Use + on both sides of the comparison to disable indices
-    # completely.  Make sure we get the same result.
-    #
   queryplan {
+    -- Use + on both sides of the comparison to disable indices
+    -- completely.  Make sure we get the same result.
+    --
     SELECT b,a FROM t2249b CROSS JOIN t2249a WHERE +a=+b;
   }
-} {nosort t2249b * t2249a *}
+} {nosort t2249b * t2249a sqlite_autoindex_t2249a_1}
 do_test where2-6.11 {
   # This will not attempt the OR optimization because of the a=b
   # comparison.
   queryplan {
     SELECT b,a FROM t2249b CROSS JOIN t2249a WHERE a=b OR a='hello';
   }
-} {123 0123 nosort t2249b * t2249a *}
+} {123 0123 nosort t2249b * t2249a sqlite_autoindex_t2249a_1}
 do_test where2-6.11.2 {
   # Permutations of the expression terms.
   queryplan {
     SELECT b,a FROM t2249b CROSS JOIN t2249a WHERE b=a OR a='hello';
   }
-} {123 0123 nosort t2249b * t2249a *}
+} {123 0123 nosort t2249b * t2249a sqlite_autoindex_t2249a_1}
 do_test where2-6.11.3 {
   # Permutations of the expression terms.
   queryplan {
     SELECT b,a FROM t2249b CROSS JOIN t2249a WHERE 'hello'=a OR b=a;
   }
-} {123 0123 nosort t2249b * t2249a *}
+} {123 0123 nosort t2249b * t2249a sqlite_autoindex_t2249a_1}
 do_test where2-6.11.4 {
   # Permutations of the expression terms.
   queryplan {
     SELECT b,a FROM t2249b CROSS JOIN t2249a WHERE a='hello' OR b=a;
   }
-} {123 0123 nosort t2249b * t2249a *}
+} {123 0123 nosort t2249b * t2249a sqlite_autoindex_t2249a_1}
 ifcapable explain&&subquery {
   # These tests are not run if subquery support is not included in the
   # build. This is because these tests test the "a = 1 OR a = 2" to
@@ -388,7 +388,7 @@ ifcapable explain&&subquery {
     queryplan {
       SELECT b,a FROM t2249b CROSS JOIN t2249a WHERE a=+b OR a='hello';
     }
-  } {sort t2249b * t2249a sqlite_autoindex_t2249a_1}
+  } {nosort t2249b * t2249a sqlite_autoindex_t2249a_1}
   do_test where2-6.12.2 {
     # In this case, the +b disables the affinity conflict and allows
     # the OR optimization to be used again.  The result is now an empty
@@ -396,7 +396,7 @@ ifcapable explain&&subquery {
     queryplan {
       SELECT b,a FROM t2249b CROSS JOIN t2249a WHERE a='hello' OR +b=a;
     }
-  } {sort t2249b * t2249a sqlite_autoindex_t2249a_1}
+  } {nosort t2249b * t2249a sqlite_autoindex_t2249a_1}
   do_test where2-6.12.3 {
     # In this case, the +b disables the affinity conflict and allows
     # the OR optimization to be used again.  The result is now an empty
@@ -404,14 +404,14 @@ ifcapable explain&&subquery {
     queryplan {
       SELECT b,a FROM t2249b CROSS JOIN t2249a WHERE +b=a OR a='hello';
     }
-  } {sort t2249b * t2249a sqlite_autoindex_t2249a_1}
+  } {nosort t2249b * t2249a sqlite_autoindex_t2249a_1}
   do_test where2-6.13 {
     # The addition of +a on the second term disabled the OR optimization.
     # But we should still get the same empty-set result as in where2-6.9.
     queryplan {
       SELECT b,a FROM t2249b CROSS JOIN t2249a WHERE a=+b OR +a='hello';
     }
-  } {nosort t2249b * t2249a *}
+  } {nosort t2249b * t2249a sqlite_autoindex_t2249a_1}
 }
 
 # Variations on the order of terms in a WHERE clause in order
@@ -420,7 +420,7 @@ do_test where2-6.20 {
   queryplan {
     SELECT x.a, y.a FROM t2249a x CROSS JOIN t2249a y WHERE x.a=y.a
   }
-} {0123 0123 nosort x * {} sqlite_autoindex_t2249a_1}
+} {0123 0123 nosort x sqlite_autoindex_t2249a_1 y sqlite_autoindex_t2249a_1}
 ifcapable explain&&subquery {
   # These tests are not run if subquery support is not included in the
   # build. This is because these tests test the "a = 1 OR a = 2" to
@@ -432,19 +432,19 @@ ifcapable explain&&subquery {
       SELECT x.a,y.a FROM t2249a x CROSS JOIN t2249a y 
       WHERE x.a=y.a OR y.a='hello'
     }
-  } {0123 0123 sort x * {} sqlite_autoindex_t2249a_1}
+  } {0123 0123 nosort x sqlite_autoindex_t2249a_1 y sqlite_autoindex_t2249a_1}
   do_test where2-6.22 {
     queryplan {
       SELECT x.a,y.a FROM t2249a x CROSS JOIN t2249a y 
       WHERE y.a=x.a OR y.a='hello'
     }
-  } {0123 0123 sort x * {} sqlite_autoindex_t2249a_1}
+  } {0123 0123 nosort x sqlite_autoindex_t2249a_1 y sqlite_autoindex_t2249a_1}
   do_test where2-6.23 {
     queryplan {
       SELECT x.a,y.a FROM t2249a x CROSS JOIN t2249a y 
       WHERE y.a='hello' OR x.a=y.a
     }
-  } {0123 0123 sort x * {} sqlite_autoindex_t2249a_1}
+  } {0123 0123 nosort x sqlite_autoindex_t2249a_1 y sqlite_autoindex_t2249a_1}
 }
 
 # Unique queries (queries that are guaranteed to return only a single

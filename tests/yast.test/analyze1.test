@@ -369,12 +369,12 @@ do_test analyze-98.1.1 {
     INSERT INTO t SELECT value from generate_series(1, 1000);
   }
 } {}
-do_test analyze-98.1.2 {
-  execsql {
-    EXPLAIN QUERY PLAN SELECT * FROM t;
-    EXPLAIN QUERY PLAN SELECT * FROM t ORDER BY i;
-  }
-} {3 0 0 {SCAN TABLE t (~1048576 rows)} 5 0 0 {SCAN TABLE t USING COVERING INDEX $I_3AA4168B (~1048576 rows)}}
+do_eqp_test analyze-98.1.2a {
+  SELECT * FROM t
+} {/SCAN t .~1048576 rows./}
+do_eqp_test analyze-98.1.2b {
+  SELECT * FROM t ORDER BY i
+} {/SCAN t USING COVERING INDEX .I_.* .~1048576 rows./}
 do_test analyze-98.1.3 {
   execsql {
     ANALYZE;
@@ -382,12 +382,12 @@ do_test analyze-98.1.3 {
     SELECT * FROM sqlite_stat1 WHERE tbl IN ('t', 'cdb2.t.sav') ORDER BY tbl, idx;
   }
 } {{$I_3AA4168B} t {$I_3AA4168B} {1000 1}}
-do_test analyze-98.1.4 {
-  execsql {
-    EXPLAIN QUERY PLAN SELECT * FROM t;
-    EXPLAIN QUERY PLAN SELECT * FROM t ORDER BY i;
-  }
-} {3 0 0 {SCAN TABLE t (~960 rows)} 5 0 0 {SCAN TABLE t USING COVERING INDEX $I_3AA4168B (~960 rows)}}
+do_eqp_test analyze-98.1.4a {
+  SELECT * FROM t
+} {/SCAN t .~960 rows./}
+do_eqp_test analyze-98.1.4b {
+  SELECT * FROM t ORDER BY i
+} {/SCAN t USING COVERING INDEX .I_.* .~960 rows./}
 
 #
 # This test corrupts the database file so it must be the last test

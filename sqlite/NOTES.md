@@ -569,6 +569,11 @@ time now that the tree builds; others are cleanups or design work for later.
   generates for each branch must carry the NULL order, and the merge in
   `db/dohsql.c` (`_cmp()`) must sort NULLs the same way.
 
+- **TODO**: Bring the rest of yast in line with upstream 3.51.2's tests.
+  The upgrade changed only the cases that 3.51 broke. Many other cases still
+  compare raw output and keep upstream's assertion as a `#{...}` comment below
+  it, and the cases upstream added or changed after 3.28 are missing.
+
 ## Post-merge checklist
 
 Loose ends found while merging `sqlite/src`. The tree builds now, so each
@@ -1706,3 +1711,66 @@ with and once without `-DSQLITE_BUILDING_FOR_COMDB2`.
   index on `a` and sorts, so yast expects `sort`. A plain SQLite 3.51.2 build
   gives the same plan when `t8.a` has a non-unique index instead. Cases like
   these are expected differences from upstream, not planner bugs.
+
+- **DECISION**: yast checks query plans the way upstream's tests do, and its
+  cases match upstream 3.51.2's wherever comdb2 allows.
+
+  On 3.51, yast passed on Debug builds but failed on release builds, because
+  many cases compared the raw EXPLAIN QUERY PLAN output and its node ids. The
+  ids are opcode addresses, and 3.51 emits `OP_ReleaseReg` only when
+  `SQLITE_DEBUG` is defined, so every id after the first one is higher on
+  Debug. Upstream's tests never compare ids: they use regexes on the plan
+  text, `QUERY PLAN` trees, or `queryplan` results. yast exists to run
+  upstream's checks against comdb2, so it now asserts what upstream asserts.
+  This works on every build type and survives future debug-only opcodes.
+  Debug builds keep `OP_ReleaseReg`'s register checks.
+
+  The cost is that yast no longer checks what upstream doesn't, such as exact
+  row estimates in shared cases. comdb2's own cases (for example analyze1's
+  analyze-98 and orderby5's 3.0comdb2) keep their row estimates in regexes
+  that ignore ids and costs.
+
+  We considered two other fixes. Setting `SQLITE_ReleaseReg` in `dbOptFlags`
+  would have made the ids match, but Debug builds would lose the check for
+  misused registers. Numbering the nodes by position in `tester.tcl` would
+  have kept the raw expectations, but it is comdb2-specific and would leave
+  yast further from upstream.
+
+  Upstream's assertions are changed only where comdb2 differs:
+  - Index names are mangled, so `INDEX t2a1` is written `INDEX .T2A1_`. The
+    `.` stands for the `$` that comdb2 prints, because `do_execsql_test`
+    splits the expected result into a list and re-quotes any word containing
+    `$`. Trees spell out the full mangled name.
+  - comdb2 has no rowid, so a primary key is searched as an index on its
+    column. For example, `SEARCH bbb USING INTEGER PRIMARY KEY (rowid=?)`
+    becomes `SEARCH bbb USING INDEX $PRIMARY_14C8659 (id=?)`.
+  - comdb2 has no `WITHOUT ROWID` tables, so an index that covers a query
+    upstream may not cover it here (index7-2.2, indexexpr1-241eqp and 250eqp).
+  - comdb2 cannot run statements with unbound parameters, so some cases bind
+    a value or use a literal where upstream uses `?` or a Tcl variable.
+
+  `queryplan` follows upstream's helper in `where2.test`, except that it
+  reports comdb2 index names without the mangling and still starts with
+  `sort` or `nosort`.
+
+  Run yast with `LANG=C.UTF-8`. Otherwise tclsh reads the test files as
+  Latin-1, and `regexp1-2.20` to `2.22` and `3.1` fail on every build type.
+
+- **DECISION**: comdb2's yast reports a sort when the statement's EXPLAIN
+  output has a `Sort` or `SorterSort` opcode (`ran_sort` in `tester.tcl`).
+  This brings 35 more assertions in line with upstream's tests.
+
+  comdb2's yast used to report a sort for any temp index in the cost report,
+  which includes the temporary tables behind IN lists, OR terms and
+  DISTINCT. So cases such as where2-6.21 to 6.23 expected sorts that
+  upstream's tests say don't happen.
+
+  An opcode in the program may never run, but no case in comdb2's yast hits
+  this. The only cases where comdb2's yast reports a sort and upstream's
+  tests don't are where2-7.2 and 7.4. Their sorter also runs on plain SQLite
+  3.51.2 once the indexes are non-unique, as comdb2 declares them.
+
+  Other differences remain. where2-2.1, 7.2 and 7.4 sort because comdb2
+  tells SQLite no index is unique (see the observation above). In index6-8.1,
+  comdb2's copy declares `x text`, so comdb2 reads t8b through a covering
+  index; stock SQLite does the same with that schema.

@@ -106,7 +106,7 @@ do_test where8-1.12.1 {
   execsql_status2 { 
     SELECT c FROM t1 WHERE a IN(1, 2, 3) OR a = 5
   }
-} {I II III V 0 1 12}
+} {I II III V 0 0 12}
 
 do_test where8-1.12.2 {
   execsql_status2 { 
@@ -203,13 +203,13 @@ do_test where8-3.3 {
   execsql_status {
     SELECT a, d FROM t1, t2 WHERE (a = 2 OR a = 3) AND d = 6
   }
-} {2 6 3 6 0 1}
+} {2 6 3 6 0 0}
 
 do_test where8-3.4 {
   execsql_status {
     SELECT a, d FROM t1, t2 WHERE (a = 2 OR a = 3) AND d = a
   }
-} {2 2 3 3 0 1}
+} {2 2 3 3 0 0}
 
 do_test where8-3.5 {
   execsql_status {
@@ -225,11 +225,10 @@ do_test where8-3.6 {
   execsql_status {
     SELECT a, d 
     FROM t1, t2 
-    WHERE (a = 2 OR a = 3) AND (d = a OR e = 'sixteen')
-    ORDER BY t1.a
+    WHERE (a = 2 OR a = 3) AND (d = +a OR e = 'sixteen')
+    ORDER BY t1.rowid
   }
 } {2 2 2 4 3 3 3 4 0 1}
-
 do_test where8-3.7 {
   execsql_status {
     SELECT a, d 

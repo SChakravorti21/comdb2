@@ -844,14 +844,14 @@ do_test where7-2.27.1 {
       WHERE b=1026
          OR b=410
   }
-} { scan 0 sort 1}
+} { scan 0 sort 0}
 do_test where7-2.27.2 {
   count_steps_sort {
      SELECT a FROM t3
       WHERE b=1026
          OR b=410
   }
-} { scan 0 sort 1}
+} { scan 0 sort 0}
 do_test where7-2.28.1 {
   count_steps_sort {
      SELECT a FROM t2
@@ -2201,7 +2201,7 @@ do_test where7-2.88.1 {
          OR b=1103
          OR b=88
   }
-} {8 scan 0 sort 1}
+} {8 scan 0 sort 0}
 do_test where7-2.88.2 {
   count_steps_sort {
      SELECT a FROM t3
@@ -2209,7 +2209,7 @@ do_test where7-2.88.2 {
          OR b=1103
          OR b=88
   }
-} {8 scan 0 sort 1}
+} {8 scan 0 sort 0}
 do_test where7-2.89.1 {
   count_steps_sort {
      SELECT a FROM t2
@@ -7154,14 +7154,14 @@ do_test where7-2.310.1 {
       WHERE a=96
          OR a=13
   }
-} {13 96 scan 0 sort 1}
+} {13 96 scan 0 sort 0}
 do_test where7-2.310.2 {
   count_steps_sort {
      SELECT a FROM t3
       WHERE a=96
          OR a=13
   }
-} {13 96 scan 0 sort 1}
+} {13 96 scan 0 sort 0}
 do_test where7-2.311.1 {
   count_steps_sort {
      SELECT a FROM t2
@@ -7662,14 +7662,14 @@ do_test where7-2.330.1 {
       WHERE b=869
          OR b=630
   }
-} {79 scan 0 sort 1}
+} {79 scan 0 sort 0}
 do_test where7-2.330.2 {
   count_steps_sort {
      SELECT a FROM t3
       WHERE b=869
          OR b=630
   }
-} {79 scan 0 sort 1}
+} {79 scan 0 sort 0}
 do_test where7-2.331.1 {
   count_steps_sort {
      SELECT a FROM t2
@@ -10438,14 +10438,14 @@ do_test where7-2.450.1 {
       WHERE b=1034
          OR b=91
   }
-} {94 scan 0 sort 1}
+} {94 scan 0 sort 0}
 do_test where7-2.450.2 {
   count_steps_sort {
      SELECT a FROM t3
       WHERE b=1034
          OR b=91
   }
-} {94 scan 0 sort 1}
+} {94 scan 0 sort 0}
 do_test where7-2.451.1 {
   count_steps_sort {
      SELECT a FROM t2
@@ -11502,14 +11502,14 @@ do_test where7-2.495.1 {
       WHERE b=179
          OR b=685
   }
-} { scan 0 sort 1}
+} { scan 0 sort 0}
 do_test where7-2.495.2 {
   count_steps_sort {
      SELECT a FROM t3
       WHERE b=179
          OR b=685
   }
-} { scan 0 sort 1}
+} { scan 0 sort 0}
 do_test where7-2.496.1 {
   count_steps_sort {
      SELECT a FROM t2
@@ -16128,14 +16128,14 @@ do_test where7-2.693.1 {
       WHERE b=256
          OR b=1034
   }
-} {94 scan 0 sort 1}
+} {94 scan 0 sort 0}
 do_test where7-2.693.2 {
   count_steps_sort {
      SELECT a FROM t3
       WHERE b=256
          OR b=1034
   }
-} {94 scan 0 sort 1}
+} {94 scan 0 sort 0}
 do_test where7-2.694.1 {
   count_steps_sort {
      SELECT a FROM t2
@@ -19350,14 +19350,14 @@ do_test where7-2.830.1 {
       WHERE b=781
          OR b=410
   }
-} {71 scan 0 sort 1}
+} {71 scan 0 sort 0}
 do_test where7-2.830.2 {
   count_steps_sort {
      SELECT a FROM t3
       WHERE b=781
          OR b=410
   }
-} {71 scan 0 sort 1}
+} {71 scan 0 sort 0}
 do_test where7-2.831.1 {
   count_steps_sort {
      SELECT a FROM t2
@@ -20238,14 +20238,14 @@ do_test where7-2.870.1 {
       WHERE a=54
          OR a=59
   }
-} {54 59 scan 0 sort 1}
+} {54 59 scan 0 sort 0}
 do_test where7-2.870.2 {
   count_steps_sort {
      SELECT a FROM t3
       WHERE a=54
          OR a=59
   }
-} {54 59 scan 0 sort 1}
+} {54 59 scan 0 sort 0}
 do_test where7-2.871.1 {
   count_steps_sort {
      SELECT a FROM t2
@@ -22846,14 +22846,14 @@ do_test where7-2.982.1 {
       WHERE b=80
          OR b=839
   }
-} { scan 0 sort 1}
+} { scan 0 sort 0}
 do_test where7-2.982.2 {
   count_steps_sort {
      SELECT a FROM t3
       WHERE b=80
          OR b=839
   }
-} { scan 0 sort 1}
+} { scan 0 sort 0}
 do_test where7-2.983.1 {
   count_steps_sort {
      SELECT a FROM t2

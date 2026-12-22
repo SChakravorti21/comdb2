@@ -465,6 +465,18 @@ proc cksort {sql} {
   return [execsql $sql cksort]
 }
 
+# Upstream counts executions of OP_Sort and OP_SorterSort, which a comdb2
+# client can't see, so this looks for those opcodes in the statement's
+# bytecode instead.
+proc ran_sort {sql {params {}}} {
+  # Skip statements that are commented out.
+  if {[string index $sql 0] eq "#"} {return 0}
+  # Grab the VDBE.
+  set code [do_cdb2_defquery "explain $sql" csv "" $params]
+  # Check if it has the sort opcodes.
+  return [regexp {\yopcode='?(Sort|SorterSort)'?[,)]} $code]
+}
+
 proc do_it_to_the_index_name {origidx} {
   set idx ""
   set found [regexp -nocase {^\$(sqlite_autoindex_[a-z0-9]+_[0-9]+)_.+$} $origidx _ idx]
@@ -472,13 +484,6 @@ proc do_it_to_the_index_name {origidx} {
    regexp {^\$([[:alnum:]]+)_.+} $origidx _ idx
   }
   return [string tolower $idx]
-}
-
-proc patch_query_plan {idx orig} {
-  if {[string match "sqlite_autoindex_*" $idx]} {
-    return "\{\}"
-  }
-  return $orig
 }
 
 proc get_prefix {} {
@@ -501,82 +506,24 @@ proc get_csc2_file_name {name} {
 
 # This procedure executes the SQL.  Then it appends to the result the
 # "sort" or "nosort" keyword (as in the cksort procedure above) then
-# it appends the ::sqlite_query_plan variable.
+# a table name and an index name, or "*", for each table the plan reads.
+# This follows upstream's queryplan in where2.test; comdb2 index names look
+# like $T2A2_49F2A39 and are reported as t2a2.
 proc queryplan {sql} {
   set data [execsql $sql cksort]
-  set plans [do_cdb2_defquery "explain query plan $sql"]
-  set plans [split $plans "\n"]
-
+  set plans [split [do_cdb2_defquery "explain query plan $sql"] "\n"]
   foreach plan $plans {
-    set as ""
-    set idx ""
-    set table ""
-    set detail ""
-
-    regexp {^\(.*detail='(.+)'\)$} $plan _ detail
-    #puts stderr "detail... $detail"
-    set found [regexp {^SEARCH TABLE ([[:alnum:]]+) AS ([[:alnum:]]+) USING(?: COVERING)?? INDEX ([$_[:alnum:]]+) .*$} $detail _ table as idx]
-    if {$found} {
+    set x ""
+    regexp {^\(.*detail='(.+)'\)$} $plan _ x
+    if {[regexp {SCAN CONSTANT} $x]} {
+      # noop
+    } elseif {[regexp {(SCAN|SEARCH) (\w+ AS )?(\w+) USING.* INDEX ([$\w]+)\y} \
+        $x all ss as tab idx]} {
       set idx [do_it_to_the_index_name $idx]
-      set as [patch_query_plan $idx $as]
-      set data [concat $data $as $idx]
-      continue
+      lappend data $tab $idx
+    } elseif {[regexp {(SCAN|SEARCH) (\w+ AS )?(\w+)\y} $x all ss as tab]} {
+      lappend data $tab *
     }
-
-    set found [regexp {^USE TEMP B-TREE FOR(?: RIGHT PART OF)?? ORDER BY$} $detail ]
-    if {$found} {
-      continue
-    }
-
-    set found [regexp {^COMPOUND SUBQUERIES [[:alnum:]]+ .*$} $detail ]
-    if {$found} {
-      continue
-    }
-
-    set found [regexp {^EXECUTE LIST SUBQUERY [[:alnum:]]+$} $detail ]
-    if {$found} {
-      continue
-    }
-
-    set found [regexp {^SEARCH TABLE ([[:alnum:]]+) USING(?: COVERING)?? INDEX ([$_[:alnum:]]+) .*$} $detail _ table idx]
-    if {$found} {
-      set idx [do_it_to_the_index_name $idx]
-      #AZ matches more without this: set table [patch_query_plan $idx $table]
-      set data [concat $data $table $idx]
-      continue
-    }
-
-    set found [regexp {^SEARCH TABLE ([[:alnum:]]+) USING INTEGER PRIMARY KEY.*$} $detail _ table]
-    if {$found} {
-      set data [concat $data $table "*"]
-      continue
-    }
-
-    set found [regexp {^SCAN TABLE ([[:alnum:]]+) USING INTEGER PRIMARY KEY .*$} $detail _ table]
-    if {$found} {
-      set data [concat $data $table "*"]
-      continue
-    }
-
-    set found [regexp {^SCAN TABLE ([[:alnum:]]+) AS ([[:alnum:]]+) .*$} $detail _ table as]
-    if {$found} {
-      set data [concat $data $as "*"]
-      continue
-    }
-
-    set found [regexp {^SCAN TABLE ([[:alnum:]]+)$} $detail _ table]
-    if {$found} {
-      set data [concat $data $table "*"]
-      continue
-    }
-
-    set found [regexp {^SCAN TABLE ([[:alnum:]]+) .*$} $detail _ table]
-    if {$found} {
-      set data [concat $data $table "*"]
-      continue
-    }
-
-    set data [concat $data $plan]
   }
   return $data
 }
@@ -946,8 +893,9 @@ proc query_plan_graph {sql {params {}}} {
   }
   set a "\n  QUERY PLAN\n"
   append a [append_graph "  " dx cx 0]
-  regsub -all { 0x[A-F0-9]+\y} $a { xxxxxx} a
+  regsub -all {SUBQUERY 0x[A-F0-9]+\y} $a {SUBQUERY xxxxxx} a
   regsub -all {(MATERIALIZE|CO-ROUTINE|SUBQUERY) \d+\y} $a {\1 xxxxxx} a
+  regsub -all {\((join|subquery)-\d+\)} $a {(\1-xxxxxx)} a
   return $a
 }
 
@@ -998,7 +946,16 @@ proc append_graph {prefix dxname cxname level} {
 #
 proc do_eqp_test {name sql res} {
   if {[regexp {^\s+QUERY PLAN\n} $res]} {
-    uplevel do_test $name [list [list query_plan_graph $sql]] [list $res]
+
+    set query_plan [query_plan_graph $sql]
+
+    if {[list {*}$query_plan]==[list {*}$res]} {
+      uplevel [list do_test $name [list set {} ok] ok]
+    } else {
+      uplevel [list \
+        do_test $name [list query_plan_graph $sql] $res
+      ]
+    }
   } else {
     if {[string index $res 0]!="/"} {
       set res "/*$res*/"
@@ -1305,6 +1262,8 @@ proc create_table {origquery} {
 
     switch [string toupper $type] {
       "" {
+        # comdb2 does not support untyped columns, so an untyped column
+        # becomes an int. Tests that store strings in one declare it text.
         set type "int"
       }
       "INTEGER" {
@@ -1590,6 +1549,9 @@ proc execsql {sql {options ""} {params {}}} {
   global cluster
   global gbl_schemachange_delay
 
+  # Joining the lines below would turn a whole-line -- comment into a
+  # comment over everything after it.
+  regsub -all -line {^\s*--.*$} $sql "" sql
   set sql [string map [list \n ""] $sql]
   set queries [split $sql \;]
   set r [list]
@@ -1665,7 +1627,6 @@ proc execsql {sql {options ""} {params {}}} {
     set rc 0
 
     if {[lsearch -exact $options count] != -1
-     || [lsearch -exact $options cksort] != -1
      || [lsearch -exact $options count_steps] != -1} {
       set cost ""
       catch {do_cdb2_defquery $query $format cost $params} outputs
@@ -1753,7 +1714,6 @@ proc execsql {sql {options ""} {params {}}} {
     set idx_move 0
     set tmp_find 0
     set tmp_move 0
-    set sort 0
 
     foreach c $cost {
       set c [string trim $c]
@@ -1782,33 +1742,26 @@ proc execsql {sql {options ""} {params {}}} {
       }
       set found [regexp {^temp index finds ([0-9]+) next/prev ([0-9]+).*$} $c _ count1 count2]
       if {$found} {
-        set sort 1
         incr tmp_find $count1
         incr tmp_move $count2
         continue
       }
-      #AZ we will consider sort if using temp index
       set found [regexp {^temp index finds ([0-9]+).*$} $c _ count1]
       if {$found} {
-        set sort 1
         incr tmp_find $count1
         continue
       }
     }
 
     if {[lsearch -exact $options cksort] != -1} {
-      if {$sort} {
-        lappend r sort
-      } else {
-        lappend r nosort
-      }
+      lappend r [expr {[ran_sort $query $params] ? "sort" : "nosort"}]
     }
 
     if {[lsearch -exact $options count_steps] != -1} {
       global gbl_scan
       global gbl_sort
       set gbl_scan $tbl_move
-      set gbl_sort $sort
+      set gbl_sort [ran_sort $query $params]
     }
 
     global gbl_count
@@ -1943,6 +1896,17 @@ proc ifcapable {expr code {else ""} {elsecode ""}} {
     integrityck -
     tclvar {
       set c [catch {uplevel 1 $elsecode} r]
+    }
+
+    # With STAT4, upstream makes a full table scan slightly cheaper.  comdb2
+    # does that only with sql_stat4_scan, which the stat4scan variant of
+    # this test turns on.
+    stat4 {
+      if {[string match *stat4scangenerated* $::env(DBNAME)]} {
+        set c [catch {uplevel 1 $code} r]
+      } else {
+        set c [catch {uplevel 1 $elsecode} r]
+      }
     }
     default {
       #puts "unknown capability $expr"

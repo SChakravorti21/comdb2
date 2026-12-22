@@ -42,24 +42,14 @@ do_test 5.2.1 {
   execsql { SELECT COUNT(*) FROM t1; }
 } {200}
 
-if {[string match *stat4scangenerated* $env(DBNAME)]} then {
-
-do_eqp_test 5.3.1.stat4 {
-SELECT * FROM t1 WHERE a=100
-} {
-  QUERY PLAN
-  `--SCAN TABLE t1
-}
-
+ifcapable stat4 {
+  do_eqp_test 5.3.1.stat4 {
+    SELECT * FROM t1 WHERE a=100
+  } {SCAN t1}
 } else {
-
-do_eqp_test 5.3.1 {
-SELECT * FROM t1 WHERE a=100
-} {
-  QUERY PLAN
-  `--SEARCH TABLE t1 USING INDEX $I1_A82B8A75 (a=?)
-}
-
+  do_eqp_test 5.3.1 {
+    SELECT * FROM t1 WHERE a=100
+  } {SEARCH t1 USING INDEX ?I1_}
 }
 
 finish_test

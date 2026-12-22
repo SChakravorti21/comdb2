@@ -75,15 +75,12 @@ do_test 1.2a {
 
 # The output is sorted manually in this case.
 #
-do_eqp_test 1.2b {
-  SELECT name FROM album JOIN track USING (aid) ORDER BY +title, +tn;
-} {
-  QUERY PLAN
-  |--SCAN TABLE track
-  |--SEARCH TABLE album USING INDEX $PRIMARY_3FC26355 (aid=?)
-  `--USE TEMP B-TREE FOR ORDER BY
-}
-#{/ORDER BY/}   ;# separate sorting pass due to "+" on ORDER BY terms
+do_test 1.2b {
+  db eval {
+    EXPLAIN QUERY PLAN
+    SELECT name FROM album JOIN track USING (aid) ORDER BY +title, +tn
+  }
+} {/ORDER BY/}   ;# separate sorting pass due to "+" on ORDER BY terms
 
 # The same query with ORDER BY optimizations turned off via built-in test.
 #
@@ -214,8 +211,7 @@ do_test 2.1b {
     EXPLAIN QUERY PLAN
     SELECT name FROM album JOIN track USING (aid) ORDER BY title, tn
   }
-} {12 0 0 {SCAN TABLE track USING INDEX $SQLITE_AUTOINDEX_TRACK_1_4AAADA26 (~1048576 rows)} 15 0 0 {SEARCH TABLE album USING INDEX $PRIMARY_3FC26355 (aid=?) (~1 row)} 33 0 0 {USE TEMP B-TREE FOR ORDER BY}}
-#{/ORDER BY/}  ;# ORDER BY required because of missing aid term in ORDER BY
+} {/ORDER BY/}  ;# ORDER BY required because of missing aid term in ORDER BY
 
 do_test 2.1c {
   db eval {
@@ -227,8 +223,7 @@ do_test 2.1d {
     EXPLAIN QUERY PLAN
     SELECT name FROM album JOIN track USING (aid) ORDER BY title, aid, tn
   }
-} {12 0 0 {SCAN TABLE track USING INDEX $SQLITE_AUTOINDEX_TRACK_1_4AAADA26 (~1048576 rows)} 15 0 0 {SEARCH TABLE album USING INDEX $PRIMARY_3FC26355 (aid=?) (~1 row)} 34 0 0 {USE TEMP B-TREE FOR ORDER BY}}
-#{/ORDER BY/}  ;# ORDER BY required in this case
+} {/ORDER BY/}  ;# ORDER BY required in this case
 
 # The same query with ORDER BY clause optimization disabled via + operators
 # should give exactly the same answer.
@@ -246,8 +241,7 @@ do_test 2.2b {
     EXPLAIN QUERY PLAN
     SELECT name FROM album JOIN track USING (aid) ORDER BY +title, +tn
   }
-} {9 0 0 {SCAN TABLE track (~1048576 rows)} 11 0 0 {SEARCH TABLE album USING INDEX $PRIMARY_3FC26355 (aid=?) (~1 row)} 28 0 0 {USE TEMP B-TREE FOR ORDER BY}}
-#{/ORDER BY/}   ;# separate sorting pass due to "+" on ORDER BY terms
+} {/ORDER BY/}   ;# separate sorting pass due to "+" on ORDER BY terms
 
 # The same query with ORDER BY optimizations turned off via built-in test.
 #
@@ -287,8 +281,7 @@ do_test 2.4c {
     EXPLAIN QUERY PLAN
     SELECT name FROM album JOIN track USING (aid) ORDER BY title DESC, tn
   }
-} {12 0 0 {SCAN TABLE track USING INDEX $SQLITE_AUTOINDEX_TRACK_1_4AAADA26 (~1048576 rows)} 15 0 0 {SEARCH TABLE album USING INDEX $PRIMARY_3FC26355 (aid=?) (~1 row)} 33 0 0 {USE TEMP B-TREE FOR ORDER BY}}
-#{/ORDER BY/}  ;# separate sorting pass due to mixed DESC/ASC
+} {/ORDER BY/}  ;# separate sorting pass due to mixed DESC/ASC
 
 
 do_test 2.5a {
@@ -306,8 +299,7 @@ do_test 2.5c {
     EXPLAIN QUERY PLAN
     SELECT name FROM album JOIN track USING (aid) ORDER BY title, tn DESC
   }
-} {12 0 0 {SCAN TABLE track USING INDEX $SQLITE_AUTOINDEX_TRACK_1_4AAADA26 (~1048576 rows)} 15 0 0 {SEARCH TABLE album USING INDEX $PRIMARY_3FC26355 (aid=?) (~1 row)} 33 0 0 {USE TEMP B-TREE FOR ORDER BY}}
-#{/ORDER BY/}  ;# separate sorting pass due to mixed ASC/DESC
+} {/ORDER BY/}  ;# separate sorting pass due to mixed ASC/DESC
 
 do_test 2.6a {
   db eval {
@@ -324,8 +316,7 @@ do_test 2.6c {
     EXPLAIN QUERY PLAN
     SELECT name FROM album JOIN track USING (aid) ORDER BY title DESC, tn DESC
   }
-} {12 0 0 {SCAN TABLE track USING INDEX $SQLITE_AUTOINDEX_TRACK_1_4AAADA26 (~1048576 rows)} 15 0 0 {SEARCH TABLE album USING INDEX $PRIMARY_3FC26355 (aid=?) (~1 row)} 33 0 0 {USE TEMP B-TREE FOR ORDER BY}}
-#{/ORDER BY/}  ;# ORDER BY required
+} {/ORDER BY/}  ;# ORDER BY required
 
 
 # Generate another test dataset, but this time using mixed ASC/DESC indices.
@@ -398,8 +389,7 @@ do_test 3.2b {
     EXPLAIN QUERY PLAN
     SELECT name FROM album JOIN track USING (aid) ORDER BY +title, +tn DESC
   }
-} {9 0 0 {SCAN TABLE track (~1048576 rows)} 11 0 0 {SEARCH TABLE album USING INDEX $PRIMARY_3FC26355 (aid=?) (~1 row)} 28 0 0 {USE TEMP B-TREE FOR ORDER BY}}
-#{/ORDER BY/}   ;# separate sorting pass due to "+" on ORDER BY terms
+} {/ORDER BY/}   ;# separate sorting pass due to "+" on ORDER BY terms
 
 # The same query with ORDER BY optimizations turned off via built-in test.
 #
@@ -549,8 +539,7 @@ do_execsql_test 7.0 {
   EXPLAIN QUERY PLAN
   SELECT * FROM t7 WHERE a=1 ORDER BY rowid;
   #SELECT * FROM t7 WHERE a=?1 ORDER BY rowid;
-} {7 0 0 {SEARCH TABLE t7 USING INDEX $T7A_CC7FA549 (a=?) (~10 rows)}}
-#{~/ORDER BY/}
+} {~/ORDER BY/}
 
 #-------------------------------------------------------------------------
 # Test a partial sort large enough to cause the sorter to spill data
@@ -567,8 +556,8 @@ do_eqp_test 8.1 {
   SELECT * FROM t1 ORDER BY a, b;
 } {
   QUERY PLAN
-  |--SCAN TABLE t1 USING INDEX $I1_433F50E9
-  `--USE TEMP B-TREE FOR RIGHT PART OF ORDER BY
+  |--SCAN t1 USING INDEX $I1_433F50E9
+  `--USE TEMP B-TREE FOR LAST TERM OF ORDER BY
 }
 
 # LZ: 10000 might be too big for comdb2, let me use 8000
