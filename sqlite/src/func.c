@@ -4226,7 +4226,8 @@ static void filestatFunc(
 }
 #endif /* SQLITE_DEBUG || SQLITE_ENABLE_FILESTAT */
 
-#if defined(SQLITE_DEBUG) || defined(SQLITE_ENABLE_WALSTAT)
+#if (defined(SQLITE_DEBUG) || defined(SQLITE_ENABLE_WALSTAT)) \
+    && !defined(SQLITE_BUILDING_FOR_COMDB2)
 /*
 ** Implementation of sqlite_walstat(SCHEMA).
 **
