@@ -1,5 +1,4 @@
-branch trunk
-tag trunk
+branch branch-3.54
 tag release
-tag major-release
-tag version-3.54.0
+tag branch-3.54
+tag version-3.54.1
