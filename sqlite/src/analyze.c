@@ -1434,8 +1434,7 @@ static void analyzeOneTable(
     /* we only care about our shared tables */
     if( iDb==0 ){
       i64 actualCount = analyze_get_nrecs(pIdx->tnum);
-      sqlite3VdbeAddOp4Dup8(v, OP_Int64, 0, regActualRow, 0,
-                            (const u8*)&actualCount, P4_INT64);
+      sqlite3VdbeAddInt64(v, regActualRow, actualCount);
     }else{
       /* TODO: Is there a better default value here? */
       sqlite3VdbeAddOp2(v, OP_Integer, 0, regActualRow);
