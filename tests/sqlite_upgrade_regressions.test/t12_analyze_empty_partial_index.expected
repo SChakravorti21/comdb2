@@ -1,0 +1,8 @@
+(out='Disabled sampling tables for analyze')
+(rows inserted=1)
+(stat='1 0')
+(COUNT(*)=0)
+(rows inserted=200)
+(stat='190 1')
+(COUNT(*)=24)
+(out='Enabled sampling tables for analyze')
