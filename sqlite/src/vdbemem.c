@@ -1135,7 +1135,7 @@ int sqlite3VdbeMemNumerify(Mem *pMem){
     if ( (pMem->flags & (MEM_Str|MEM_Blob))==0 ){
       pMem->u.r = sqlite3VdbeRealValue(pMem);
       MemSetTypeFlag(pMem, MEM_Real);
-      sqlite3VdbeIntegerAffinity(pMem);
+      sqlite3VdbeIntegerAffinity(pMem, 0);
     }else{
 #endif /* defined(SQLITE_BUILDING_FOR_COMDB2) */
     rc = sqlite3MemRealValueRC(pMem, &pMem->u.r);

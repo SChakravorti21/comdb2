@@ -2555,7 +2555,7 @@ fp_math:
   ** Unless the other operand is real, a whole result is an integer. */
   if( comdb2Types && (pOut->flags & MEM_Real)
    && ((type1|type2) & MEM_Real)==0 ){
-    sqlite3VdbeIntegerAffinity(pOut);
+    sqlite3VdbeIntegerAffinity(pOut, 0);
   }
   if( !pOut->db ) pOut->db = db; /* wiped from datetime funcs */
 #endif /* defined(SQLITE_BUILDING_FOR_COMDB2) */
