@@ -41,6 +41,24 @@ if ! diff -u $testname.expected $testname.output; then
 fi
 echo "passed $testname"
 
+# SET EXPLAIN ON prints the 64-bit operands of ColumnsUsed, Int64 and Real,
+# and the db must survive doing so. Sorted because the constants are loaded
+# after the loop that uses them.
+testname=t20_explain_64bit_operands
+cdb2sql ${CDB2_OPTIONS} $1 default "create table t20 (a int, b int, c int)" > /dev/null
+{
+    printf 'set explain on\nselect b, 5000000000, 2.5 from t20\n' |
+        cdb2sql ${CDB2_OPTIONS} $1 default - 2>&1 |
+        grep -oE 'using column mask [01]+|R[0-9]+ = (5000000000|2\.500000)' |
+        sed 's/^R[0-9]* = /value /' | sort
+    cdb2sql ${CDB2_OPTIONS} $1 default "select 1 as alive" 2>&1
+} > $testname.output
+if ! diff -u $testname.expected $testname.output; then
+    echo "failed $testname"
+    exit 1
+fi
+echo "passed $testname"
+
 # The cases below need the secondary (remote) db. They run last so that a
 # host that cannot reach it still runs every local case first.
 
