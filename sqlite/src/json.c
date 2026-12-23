@@ -805,6 +805,14 @@ static void jsonAppendSqlValue(
       jsonAppendRaw(p, z, n);
       break;
     }
+#if defined(SQLITE_BUILDING_FOR_COMDB2)
+    case SQLITE_DATETIME:
+    case SQLITE_DATETIMEUS:
+    case SQLITE_INTERVAL_YM:
+    case SQLITE_INTERVAL_DS:
+    case SQLITE_INTERVAL_DSUS:
+    case SQLITE_DECIMAL:
+#endif
     case SQLITE_TEXT: {
       const char *z = (const char*)sqlite3_value_text(pValue);
       u32 n = (u32)sqlite3_value_bytes(pValue);
@@ -1109,6 +1117,9 @@ static const struct NanInfName {
   { 'n', 'N', 3, JSONB_NULL, 4, "NaN", "null" },
   { 'q', 'Q', 4, JSONB_NULL, 4, "QNaN", "null" },
   { 's', 'S', 4, JSONB_NULL, 4, "SNaN", "null" },
+#if defined(SQLITE_BUILDING_FOR_COMDB2)
+  { 'n', 'N', 4, JSONB_NULL, 4, "NaNQ", "null" },  /* NaN as printed on AIX */
+#endif
 };
 
 
@@ -1864,7 +1875,10 @@ json_parse_restart:
           if( (z[i+1]=='I' || z[i+1]=='i')
            && sqlite3StrNICmp(&z[i+1], "inf",3)==0
           ){
+#if !defined(SQLITE_BUILDING_FOR_COMDB2)
+            /* comdb2 treats -inf as standard JSON; see aNanInfName[] */
             pParse->hasNonstd = 1;
+#endif
             if( z[i]=='-' ){
               jsonBlobAppendNode(pParse, JSONB_FLOAT, 6, "-9e999");
             }else{
@@ -2019,6 +2033,10 @@ json_parse_restart:
       }else{
         jsonBlobAppendOneByte(pParse, JSONB_NULL);
       }
+#if defined(SQLITE_BUILDING_FOR_COMDB2)
+      /* cson writes inf and nan unquoted, so json_valid() must accept them */
+      if( aNanInfName[k].c1!='i' && aNanInfName[k].c1!='n' )
+#endif
       pParse->hasNonstd = 1;
       return i + nn;
     }
@@ -3372,6 +3390,14 @@ static int jsonFunctionArgToBlob(
       }
       break;
     }
+#if defined(SQLITE_BUILDING_FOR_COMDB2)
+    case SQLITE_DATETIME:
+    case SQLITE_DATETIMEUS:
+    case SQLITE_INTERVAL_YM:
+    case SQLITE_INTERVAL_DS:
+    case SQLITE_INTERVAL_DSUS:
+    case SQLITE_DECIMAL:
+#endif
     case SQLITE_TEXT: {
       const char *zJson = (const char*)sqlite3_value_text(pArg);
       int nJson = sqlite3_value_bytes(pArg);
@@ -5509,7 +5535,10 @@ static sqlite3_module jsonEachModule = {
   0,                         /* xRelease */
   0,                         /* xRollbackTo */
   0,                         /* xShadowName */
-  0                          /* xIntegrity */
+  0,                         /* xIntegrity */
+#if defined(SQLITE_BUILDING_FOR_COMDB2)
+  .access_flag = (CDB2_ALLOW_ALL|CDB2_HIDDEN),
+#endif
 };
 #endif /* SQLITE_OMIT_VIRTUALTABLE */
 #endif /* !defined(SQLITE_OMIT_JSON) */
