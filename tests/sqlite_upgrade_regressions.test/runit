@@ -59,6 +59,29 @@ if ! diff -u $testname.expected $testname.output; then
 fi
 echo "passed $testname"
 
+# comdb2 turns off Bloom filters because building one reads the whole inner
+# table, which SELECTV and SERIAL record as read. The join below gets a Bloom
+# filter whenever they are on. DISTINCT over a covering index's columns must
+# still use the index order instead of a temp b-tree.
+testname=t21_optimization_flags
+cdb2sql ${CDB2_OPTIONS} $1 default "create table t21a (a int, b int)" > /dev/null
+cdb2sql ${CDB2_OPTIONS} $1 default "create index t21a_b on t21a(b)" > /dev/null
+cdb2sql ${CDB2_OPTIONS} $1 default "create table t21b (a int, c int)" > /dev/null
+cdb2sql ${CDB2_OPTIONS} $1 default "create index t21b_a on t21b(a)" > /dev/null
+cdb2sql ${CDB2_OPTIONS} $1 default "insert into t21a select value, value % 10 from generate_series(1, 5000)" > /dev/null
+cdb2sql ${CDB2_OPTIONS} $1 default "insert into t21b select value, value from generate_series(1, 50)" > /dev/null
+cdb2sql ${CDB2_OPTIONS} $1 default "analyze t21a" > /dev/null
+cdb2sql ${CDB2_OPTIONS} $1 default "analyze t21b" > /dev/null
+{
+    echo "bloom filters: $(cdb2sql ${CDB2_OPTIONS} $1 default "explain query plan select count(*) from t21a, t21b where t21b.a = t21a.a and t21b.c > 25" 2>&1 | grep -c 'BLOOM FILTER')"
+    echo "distinct temp b-trees: $(cdb2sql ${CDB2_OPTIONS} $1 default "explain query plan select distinct b from t21a" 2>&1 | grep -c 'TEMP B-TREE')"
+} > $testname.output
+if ! diff -u $testname.expected $testname.output; then
+    echo "failed $testname"
+    exit 1
+fi
+echo "passed $testname"
+
 # The cases below need the secondary (remote) db. They run last so that a
 # host that cannot reach it still runs every local case first.
 
