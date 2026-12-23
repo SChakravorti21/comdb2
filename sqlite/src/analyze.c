@@ -1060,7 +1060,7 @@ static void statGet(
 #endif
     }
 #endif /* defined(SQLITE_BUILDING_FOR_COMDB2) */
-    sqlite3ResultStrAccum(context, &sStat);
+    sqlite3_result_str(context, &sStat, SQLITE_XFER);
 #if defined(SQLITE_BUILDING_FOR_COMDB2)
     return; /* end of sqlite_stat1 */
 #endif /* defined(SQLITE_BUILDING_FOR_COMDB2) */
@@ -1151,7 +1151,7 @@ static void statGet(
       sqlite3_str_appendf(&sStat, "%llu ", (u64)aCnt[i]);
     }
     if( sStat.nChar ) sStat.nChar--;
-    sqlite3ResultStrAccum(context, &sStat);
+    sqlite3_result_str(context, &sStat, SQLITE_XFER);
   }
 #endif /* defined(SQLITE_BUILDING_FOR_COMDB2) */
 #endif /* SQLITE_ENABLE_STAT4 */
