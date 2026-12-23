@@ -1147,18 +1147,25 @@ fullname(A) ::= nm(X) DOT nm(Y). {
 %destructor xfullname {sqlite3SrcListDelete(pParse->db, $$);}
 xfullname(A) ::= nm(X).  {
   A = sqlite3SrcListAppend(pParse,0,&X,0);
+#if !defined(SQLITE_BUILDING_FOR_COMDB2)
   if( IN_RENAME_OBJECT && A ) sqlite3RenameTokenMap(pParse, A->a[0].zName, &X);
+#endif /* !defined(SQLITE_BUILDING_FOR_COMDB2) */
 }
 xfullname(A) ::= nm(X) DOT nm(Y). {
   A = sqlite3SrcListAppend(pParse,0,&X,&Y);
+#if !defined(SQLITE_BUILDING_FOR_COMDB2)
   if( IN_RENAME_OBJECT && A ) sqlite3RenameTokenMap(pParse, A->a[0].zName, &Y);
+#endif /* !defined(SQLITE_BUILDING_FOR_COMDB2) */
 }
 xfullname(A) ::= nm(X) AS nm(Z).  {
   A = sqlite3SrcListAppend(pParse,0,&X,0);
   if( A ){
+#if !defined(SQLITE_BUILDING_FOR_COMDB2)
     if( IN_RENAME_OBJECT ){
       sqlite3RenameTokenMap(pParse, A->a[0].zName, &X);
-    }else{
+    }else
+#endif /* !defined(SQLITE_BUILDING_FOR_COMDB2) */
+    {
       A->a[0].zAlias = sqlite3NameFromToken(pParse->db, &Z);
     }
   }
@@ -1166,9 +1173,12 @@ xfullname(A) ::= nm(X) AS nm(Z).  {
 xfullname(A) ::= nm(X) DOT nm(Y) AS nm(Z). {
   A = sqlite3SrcListAppend(pParse,0,&X,&Y);
   if( A ){
+#if !defined(SQLITE_BUILDING_FOR_COMDB2)
     if( IN_RENAME_OBJECT ){
       sqlite3RenameTokenMap(pParse, A->a[0].zName, &Y);
-    }else{
+    }else
+#endif /* !defined(SQLITE_BUILDING_FOR_COMDB2) */
+    {
       A->a[0].zAlias = sqlite3NameFromToken(pParse->db, &Z);
     }
   }
