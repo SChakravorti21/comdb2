@@ -5663,7 +5663,11 @@ case OP_OpenEphemeral: {     /* ncycle */
       }else{
         assert( sqlite3BtreeClosesWithCursor(pCx->ub.pBtx, pCx->uc.pCursor) );
         if( pOp->opcode==OP_OpenAutoindex ){
+#if defined(SQLITE_BUILDING_FOR_COMDB2)
+          sqlite3BtreeCursorHint(pCx->uc.pCursor, BTREE_HINT_FLAGS, BTREE_SEEK_EQ);
+#else /* defined(SQLITE_BUILDING_FOR_COMDB2) */
           sqlite3BtreeCursorHintFlags(pCx->uc.pCursor, BTREE_SEEK_EQ);
+#endif /* defined(SQLITE_BUILDING_FOR_COMDB2) */
         }
       }
     }
