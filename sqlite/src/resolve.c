@@ -576,9 +576,11 @@ static int lookupName(
         if( pUpsert && sqlite3StrICmp("excluded",zTab)==0 ){
           pTab = pUpsert->pUpsertSrc->a[0].pSTab;
           pExpr->iTable = EXCLUDED_TABLE_NUMBER;
+#if !defined(SQLITE_BUILDING_FOR_COMDB2)
           if( IN_RENAME_OBJECT ){
             sqlite3RenameTokenRemap(pParse, 0, (void*)&pExpr->y.pTab);
           }
+#endif /* !defined(SQLITE_BUILDING_FOR_COMDB2) */
         }
       }
 #endif /* SQLITE_OMIT_UPSERT */

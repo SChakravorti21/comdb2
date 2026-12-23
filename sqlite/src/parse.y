@@ -1964,9 +1964,11 @@ expr(A) ::= expr(A) between_op(N) expr(X) AND expr(Y). [BETWEEN] {
   expr(A) ::= expr(A) in_op(N) nm(Y) dbnm(Z) paren_exprlist(E). [IN] {
     SrcList *pSrc = sqlite3SrcListAppend(pParse, 0,&Y,&Z);
     Select *pSelect = sqlite3SelectNew(pParse, 0,pSrc,0,0,0,0,0,0);
+#if !defined(SQLITE_BUILDING_FOR_COMDB2)
     if( pSelect && IN_RENAME_OBJECT ){
       sqlite3RenameTokenMap(pParse, pSrc->a[0].zName, Z.z ? &Z : &Y);
     }
+#endif /* !defined(SQLITE_BUILDING_FOR_COMDB2) */
     if( E )  sqlite3SrcListFuncArgs(pParse, pSelect ? pSrc : 0, E);
     A = sqlite3PExpr(pParse, TK_IN, A, 0);
     sqlite3PExprAddSelect(pParse, A, pSelect);
