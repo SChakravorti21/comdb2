@@ -12531,15 +12531,13 @@ int sqlite3BtreeTxnState(Btree *p)
     return intrans ? SQLITE_TXN_WRITE : SQLITE_TXN_NONE;
 }
 
-/*
- ** Return the page number of the last page in the database file.
- **
- ** comdb2 has no fixed-size paged file; return 0 ("no limit"), which
- ** disables the upstream rootpage bounds check in sqlite3InitCallback.
- */
+/* We lie to SQLite that temp tables and indexes have root page numbers of
+** 1, 2, 3... in the order they are created. Report the highest page
+** number as the "last page" to keep SQLite from rejecting an index whose
+** id is above that. */
 Pgno sqlite3BtreeLastPage(Btree *p)
 {
-    return 0;
+    return UINT32_MAX;
 }
 
 int sqlite3BtreeIsInBackup(Btree *p)
