@@ -3599,7 +3599,7 @@ static int openDatabase(
   assert(offsetof(sqlite3, isPreparer) == 0);
   /* Building a bloom filter reads the whole inner table, so SELECTV and
   ** SERIAL record rows the query never uses and fail on unrelated writes. */
-  db->dbOptFlags |= SQLITE_BloomFilter;
+  db->dbOptFlags |= OptMask(SQLITE_BloomFilter);
 #endif
   db->errMask = (flags & SQLITE_OPEN_EXRESCODE)!=0 ? 0xffffffff : 0xff;
   db->nDb = 2;
