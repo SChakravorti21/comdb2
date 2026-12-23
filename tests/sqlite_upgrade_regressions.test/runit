@@ -18,6 +18,32 @@ for script in *.stepper; do
     echo "passed $testname"
 done
 
+# SET EXPLAIN ON names each column read from a system table.
+testname=t14_explain_vcolumn
+printf 'set explain on\nselect tablename, columnname from comdb2_columns\n' |
+    cdb2sql ${CDB2_OPTIONS} $1 default - 2>&1 |
+    sed -n "s/.*VColumn\]: *R\[[0-9]*\] = \(.*\)')$/\1/p" > $testname.output
+if ! diff -u $testname.expected $testname.output; then
+    echo "failed $testname"
+    exit 1
+fi
+echo "passed $testname"
+
+# A range search on t19_a plus a sort of about 200 rows must cost less than
+# walking all of t19_b, as it does in SQLite 3.51.
+testname=t19_sort_penalty
+cdb2sql ${CDB2_OPTIONS} $1 default - < $testname.eqp 2>&1 |
+    sed -n "s/.*detail='\(.*\)')$/\1/p" |
+    sed -e 's/\$\([A-Z0-9_]*\)_[0-9A-F]*\b/\1/g' -e 's/ (~[0-9]* rows)//' > $testname.output
+if ! diff -u $testname.expected $testname.output; then
+    echo "failed $testname"
+    exit 1
+fi
+echo "passed $testname"
+
+# The cases below need the secondary (remote) db. They run last so that a
+# host that cannot reach it still runs every local case first.
+
 # A write to a remote table must be pushed to the remote db. The remote db
 # name is only known at run time, so it is substituted into the script here.
 testname=t09_fdb_push_write
@@ -25,17 +51,6 @@ cdb2sql ${SECONDARY_CDB2_OPTIONS} $SECONDARY_DBNAME default "create table t09 (i
 sed "s/REMDB/$SECONDARY_DBNAME/g" $testname.fdb |
     cdb2sql -s ${CDB2_OPTIONS} $1 default - > $testname.output 2>&1
 cdb2sql ${SECONDARY_CDB2_OPTIONS} $SECONDARY_DBNAME default "select i from t09 order by i" >> $testname.output 2>&1
-if ! diff -u $testname.expected $testname.output; then
-    echo "failed $testname"
-    exit 1
-fi
-echo "passed $testname"
-
-# SET EXPLAIN ON names each column read from a system table.
-testname=t14_explain_vcolumn
-printf 'set explain on\nselect tablename, columnname from comdb2_columns\n' |
-    cdb2sql ${CDB2_OPTIONS} $1 default - 2>&1 |
-    sed -n "s/.*VColumn\]: *R\[[0-9]*\] = \(.*\)')$/\1/p" > $testname.output
 if ! diff -u $testname.expected $testname.output; then
     echo "failed $testname"
     exit 1
@@ -51,16 +66,4 @@ for script in *.fdb.sh; do
     fi
     echo "passed $testname"
 done
-
-# A range search on t19_a plus a sort of about 200 rows must cost less than
-# walking all of t19_b, as it does in SQLite 3.51.
-testname=t19_sort_penalty
-cdb2sql ${CDB2_OPTIONS} $1 default - < $testname.eqp 2>&1 |
-    sed -n "s/.*detail='\(.*\)')$/\1/p" |
-    sed -e 's/\$\([A-Z0-9_]*\)_[0-9A-F]*\b/\1/g' -e 's/ (~[0-9]* rows)//' > $testname.output
-if ! diff -u $testname.expected $testname.output; then
-    echo "failed $testname"
-    exit 1
-fi
-echo "passed $testname"
 exit 0
