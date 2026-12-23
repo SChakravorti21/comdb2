@@ -1,0 +1,12 @@
+-- ANALYZE's sampler reads index files straight from disk, and a replica
+-- acknowledges a write before applying it. Without the sampler, ANALYZE reads
+-- through the buffer pool, which waits for the write.
+exec procedure sys.cmd.send('analyze nosample')
+CREATE TABLE t19(a INT, b INT)$$
+INSERT INTO t19 SELECT value, value FROM generate_series(1, 1000)
+CREATE INDEX t19_a ON t19(a)
+CREATE INDEX t19_b ON t19(b)
+ANALYZE t19
+EXPLAIN QUERY PLAN SELECT * FROM t19 WHERE a>=100 AND a<300 ORDER BY b LIMIT 5
+DROP TABLE t19
+exec procedure sys.cmd.send('analyze sample')
