@@ -1060,7 +1060,7 @@ static void statGet(
 #endif
     }
 #endif /* defined(SQLITE_BUILDING_FOR_COMDB2) */
-    sqlite3ResultStrAccum(context, &sStat);
+    sqlite3_result_str(context, &sStat, SQLITE_XFER);
 #if defined(SQLITE_BUILDING_FOR_COMDB2)
     return; /* end of sqlite_stat1 */
 #endif /* defined(SQLITE_BUILDING_FOR_COMDB2) */
@@ -1151,7 +1151,7 @@ static void statGet(
       sqlite3_str_appendf(&sStat, "%llu ", (u64)aCnt[i]);
     }
     if( sStat.nChar ) sStat.nChar--;
-    sqlite3ResultStrAccum(context, &sStat);
+    sqlite3_result_str(context, &sStat, SQLITE_XFER);
   }
 #endif /* defined(SQLITE_BUILDING_FOR_COMDB2) */
 #endif /* SQLITE_ENABLE_STAT4 */
@@ -1434,8 +1434,7 @@ static void analyzeOneTable(
     /* we only care about our shared tables */
     if( iDb==0 ){
       i64 actualCount = analyze_get_nrecs(pIdx->tnum);
-      sqlite3VdbeAddOp4Dup8(v, OP_Int64, 0, regActualRow, 0,
-                            (const u8*)&actualCount, P4_INT64);
+      sqlite3VdbeAddInt64(v, regActualRow, actualCount);
     }else{
       /* TODO: Is there a better default value here? */
       sqlite3VdbeAddOp2(v, OP_Integer, 0, regActualRow);
@@ -2227,9 +2226,9 @@ static int loadStatTbl(
     }
     pIdx->nSampleCol = nIdxCol;
     pIdx->mxSample = nSample;
-    nByte = ROUND8(sizeof(IndexSample) * nSample);
-    nByte += sizeof(tRowcnt) * nIdxCol * 3 * nSample;
-    nByte += nIdxCol * sizeof(tRowcnt);     /* Space for Index.aAvgEq[] */
+    nByte = ROUND8(sizeof64(IndexSample) * nSample);
+    nByte += sizeof64(tRowcnt) * nIdxCol * 3 * nSample;
+    nByte += nIdxCol * sizeof64(tRowcnt);   /* Space for Index.aAvgEq[] */
 
     pIdx->aSample = sqlite3DbMallocZero(db, nByte);
     if( pIdx->aSample==0 ){
@@ -2237,7 +2236,7 @@ static int loadStatTbl(
       return SQLITE_NOMEM_BKPT;
     }
     pPtr = (u8*)pIdx->aSample;
-    pPtr += ROUND8(nSample*sizeof(pIdx->aSample[0]));
+    pPtr += ROUND8(nSample*sizeof64(pIdx->aSample[0]));
     pSpace = (tRowcnt*)pPtr;
     assert( EIGHT_BYTE_ALIGNMENT( pSpace ) );
     pIdx->aAvgEq = pSpace; pSpace += nIdxCol;

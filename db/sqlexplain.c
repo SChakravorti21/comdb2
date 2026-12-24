@@ -571,11 +571,15 @@ void get_one_explain_line(struct sqlclntstate *clnt, sqlite3 *hndl, strbuf *out,
         strbuf_appendf(out, "R%d = %d", op->p2, op->p1);
         break;
     case OP_Int64:
-        strbuf_appendf(out, "R%d = %lld", op->p2, (long long) *op->p4.pI64);
+        strbuf_appendf(out, "R%d = %lld", op->p2,
+                       (long long)INT32_TO_64(op->p1, op->p3));
         break;
-    case OP_Real:
-        strbuf_appendf(out, "R%d = %f", op->p2, *op->p4.pReal);
-        break;
+    case OP_Real: {
+        i64 bits = INT32_TO_64(op->p1, op->p3);
+        double r;
+        memcpy(&r, &bits, sizeof(r));
+        strbuf_appendf(out, "R%d = %f", op->p2, r);
+    } break;
     case OP_String8:
     case OP_String:
         strbuf_appendf(out, "R%d = \"%s\"", op->p2, op->p4.z);
@@ -1200,7 +1204,7 @@ void get_one_explain_line(struct sqlclntstate *clnt, sqlite3 *hndl, strbuf *out,
         break;
 
     case OP_ColumnsUsed: {
-        unsigned long long mask = *(unsigned long long *)op->p4.pI64;
+        unsigned long long mask = INT32_TO_64(op->p2, op->p3);
         char maskStr[65] = {0};
         int i;
 

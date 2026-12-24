@@ -18,6 +18,73 @@ for script in *.stepper; do
     echo "passed $testname"
 done
 
+# SET EXPLAIN ON names each column read from a system table.
+testname=t14_explain_vcolumn
+printf 'set explain on\nselect tablename, columnname from comdb2_columns\n' |
+    cdb2sql ${CDB2_OPTIONS} $1 default - 2>&1 |
+    sed -n "s/.*VColumn\]: *R\[[0-9]*\] = \(.*\)')$/\1/p" > $testname.output
+if ! diff -u $testname.expected $testname.output; then
+    echo "failed $testname"
+    exit 1
+fi
+echo "passed $testname"
+
+# A range search on t19_a plus a sort of about 200 rows must cost less than
+# walking all of t19_b, as it does in SQLite 3.51.
+testname=t19_sort_penalty
+cdb2sql ${CDB2_OPTIONS} $1 default - < $testname.eqp 2>&1 |
+    sed -n "s/.*detail='\(.*\)')$/\1/p" |
+    sed -e 's/\$\([A-Z0-9_]*\)_[0-9A-F]*\b/\1/g' -e 's/ (~[0-9]* rows)//' > $testname.output
+if ! diff -u $testname.expected $testname.output; then
+    echo "failed $testname"
+    exit 1
+fi
+echo "passed $testname"
+
+# SET EXPLAIN ON prints the 64-bit operands of ColumnsUsed, Int64 and Real,
+# and the db must survive doing so. Sorted because the constants are loaded
+# after the loop that uses them.
+testname=t20_explain_64bit_operands
+cdb2sql ${CDB2_OPTIONS} $1 default "create table t20 (a int, b int, c int)" > /dev/null
+{
+    printf 'set explain on\nselect b, 5000000000, 2.5 from t20\n' |
+        cdb2sql ${CDB2_OPTIONS} $1 default - 2>&1 |
+        grep -oE 'using column mask [01]+|R[0-9]+ = (5000000000|2\.500000)' |
+        sed 's/^R[0-9]* = /value /' | sort
+    cdb2sql ${CDB2_OPTIONS} $1 default "select 1 as alive" 2>&1
+} > $testname.output
+if ! diff -u $testname.expected $testname.output; then
+    echo "failed $testname"
+    exit 1
+fi
+echo "passed $testname"
+
+# comdb2 turns off Bloom filters because building one reads the whole inner
+# table, which SELECTV and SERIAL record as read. The join below gets a Bloom
+# filter whenever they are on. DISTINCT over a covering index's columns must
+# still use the index order instead of a temp b-tree.
+testname=t21_optimization_flags
+cdb2sql ${CDB2_OPTIONS} $1 default "create table t21a (a int, b int)" > /dev/null
+cdb2sql ${CDB2_OPTIONS} $1 default "create index t21a_b on t21a(b)" > /dev/null
+cdb2sql ${CDB2_OPTIONS} $1 default "create table t21b (a int, c int)" > /dev/null
+cdb2sql ${CDB2_OPTIONS} $1 default "create index t21b_a on t21b(a)" > /dev/null
+cdb2sql ${CDB2_OPTIONS} $1 default "insert into t21a select value, value % 10 from generate_series(1, 5000)" > /dev/null
+cdb2sql ${CDB2_OPTIONS} $1 default "insert into t21b select value, value from generate_series(1, 50)" > /dev/null
+cdb2sql ${CDB2_OPTIONS} $1 default "analyze t21a" > /dev/null
+cdb2sql ${CDB2_OPTIONS} $1 default "analyze t21b" > /dev/null
+{
+    echo "bloom filters: $(cdb2sql ${CDB2_OPTIONS} $1 default "explain query plan select count(*) from t21a, t21b where t21b.a = t21a.a and t21b.c > 25" 2>&1 | grep -c 'BLOOM FILTER')"
+    echo "distinct temp b-trees: $(cdb2sql ${CDB2_OPTIONS} $1 default "explain query plan select distinct b from t21a" 2>&1 | grep -c 'TEMP B-TREE')"
+} > $testname.output
+if ! diff -u $testname.expected $testname.output; then
+    echo "failed $testname"
+    exit 1
+fi
+echo "passed $testname"
+
+# The cases below need the secondary (remote) db. They run last so that a
+# host that cannot reach it still runs every local case first.
+
 # A write to a remote table must be pushed to the remote db. The remote db
 # name is only known at run time, so it is substituted into the script here.
 testname=t09_fdb_push_write
@@ -25,17 +92,6 @@ cdb2sql ${SECONDARY_CDB2_OPTIONS} $SECONDARY_DBNAME default "create table t09 (i
 sed "s/REMDB/$SECONDARY_DBNAME/g" $testname.fdb |
     cdb2sql -s ${CDB2_OPTIONS} $1 default - > $testname.output 2>&1
 cdb2sql ${SECONDARY_CDB2_OPTIONS} $SECONDARY_DBNAME default "select i from t09 order by i" >> $testname.output 2>&1
-if ! diff -u $testname.expected $testname.output; then
-    echo "failed $testname"
-    exit 1
-fi
-echo "passed $testname"
-
-# SET EXPLAIN ON names each column read from a system table.
-testname=t14_explain_vcolumn
-printf 'set explain on\nselect tablename, columnname from comdb2_columns\n' |
-    cdb2sql ${CDB2_OPTIONS} $1 default - 2>&1 |
-    sed -n "s/.*VColumn\]: *R\[[0-9]*\] = \(.*\)')$/\1/p" > $testname.output
 if ! diff -u $testname.expected $testname.output; then
     echo "failed $testname"
     exit 1
@@ -51,16 +107,4 @@ for script in *.fdb.sh; do
     fi
     echo "passed $testname"
 done
-
-# A range search on t19_a plus a sort of about 200 rows must cost less than
-# walking all of t19_b, as it does in SQLite 3.51.
-testname=t19_sort_penalty
-cdb2sql ${CDB2_OPTIONS} $1 default - < $testname.eqp 2>&1 |
-    sed -n "s/.*detail='\(.*\)')$/\1/p" |
-    sed -e 's/\$\([A-Z0-9_]*\)_[0-9A-F]*\b/\1/g' -e 's/ (~[0-9]* rows)//' > $testname.output
-if ! diff -u $testname.expected $testname.output; then
-    echo "failed $testname"
-    exit 1
-fi
-echo "passed $testname"
 exit 0
